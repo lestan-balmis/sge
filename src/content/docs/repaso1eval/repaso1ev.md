@@ -1,756 +1,737 @@
 ---
-title: "Repaso 1ª evaluación: Listados de entidades con Spring Boot"
-description: Práctica de repaso para el examen de la 1ª evaluación. Entidades JPA, repositorios, datos iniciales y listados MVC con Thymeleaf.
+title: "Repaso 4: Repaso 1ª Evaluación"
+description: Práctica de repaso para el examen de la 1ª evaluación. Entidades JPA, repositorios, datos iniciales, listados MVC con Thymeleaf y devolución de datos JSON usando API REST.
 ---
 
-> **Teoría requerida:** [UD4 — Introducción a Spring Boot](/sge/spring/ud4) · [UD5a — Spring MVC y Thymeleaf](/sge/spring/ud5a)
-> **Repasos de referencia:** [Repaso 1](/sge/repaso1eval/repaso4) · [Repaso 2](/sge/repaso1eval/repaso5a)
+> **Teoría requerida:** [UD4 — Introducción a Spring Boot](/sge/spring/ud4) · [UD5a — Spring MVC y Thymeleaf](/sge/spring/ud5a) · [UD5b — De MVC a REST](/sge/spring/ud5b)
+> **Repasos de referencia:** [Repaso 1](/sge/repaso1eval/repaso4) · [Repaso 2](/sge/repaso1eval/repaso5a) · [Repaso 3](/sge/repaso1eval/repaso5b)
 
 ## 📌 Enunciado
 
-El Departamento de Informática del IES Doctor Balmis gestiona el préstamo de portátiles a los profesores. Se pide crear una aplicación Spring Boot que **solo muestre listados** de tres entidades: departamentos, profesores y portátiles.
+Se va a trabajar sobre un proyecto que gestiona el calendario de exámenes del ciclo de 2º DAM semipresencial. Se adjunta el zip con el proyecto iniciado, <a href="/sge/repaso1eval/calendario_base.zip" target="_blank" style="display: inline-block; margin-top: 0rem; padding: 0rem 0.25rem; background-color: #3f51b5; color: white; border-radius: 4px; text-decoration: none;">💾 calendario_base.zip</a>, que incluye lo siguiente:
 
-> **No se piden** formularios, altas, bajas ni modificaciones. Todo el trabajo es de lectura de datos y presentación.
+- Las dependencias configuradas en el **pom.xml**.
+- El fichero **application.properties** configurado.
+- El fichero **import.sql** con datos de ejemplos.
+- Las entidades **Calendario**, **Modulos**, **Profesores** y el enumerado **TipoExamen** configurados.
+- En **static**, **img** y **css** completas y páginas html estáticas, funcionando desde **index.html**.
 
-Tiempo estimado: **4 horas de clase**.
+Que no exista "**spring**" en donde se descomprima el zip adjuntado.
 
-## 1. Proyecto y configuración
+Se debe completar la aplicación con los siguientes apartados.
 
-- Crea un proyecto Maven con el nombre **repaso1ev**, Group `com.iesdoctorbalmis` y paquete `com.iesdoctorbalmis.repaso1ev`. Java 25 y Spring Boot 4.1.x.
-- Dependencias: **Spring Web**, **Spring Data JPA**, **H2 Database**, **Lombok**, **Thymeleaf** y **Spring Boot DevTools**.
-- En `application.properties` usa la misma configuración que en el [Repaso 1](/sge/repaso1eval/repaso4): puerto `9000`, H2 en memoria, consola H2 en `/h2-console`, `ddl-auto=create-drop`, `import.sql` como datos iniciales y `open-in-view=false`.
+- En **repository** : **CalendarioRepository**, **ModulosRepository** y **ProfesoresRepository**.
+- En **controller** : **HomeController**, **CalendarioController**, **ModulosController** y **ProfesoresController**.
+- En controller/**rest** : **ModulosRestController** y **ProfesoresRestController**.
+- En **template** : la plantilla **fragments/layout.html**, **index.html**, **modulos/modulo.html**, **modulos/lista.html**, **calendario/lista.html** y **profesores/lista.html**, a partir de las páginas estáticas y añadiendo la configuración de **Thymeleaf** necesaria.
 
-## 2. Modelo de datos (entidades JPA)
+La primera pantalla de **inicio** deberá mostrar todos los módulos usando **index.html**.
 
-Crea las entidades en el paquete `entity`. Usa `@Entity`, `@Table`, `@Id` con `GenerationType.IDENTITY` y las anotaciones `@Column` necesarias.
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_1_inicio.png)
 
-### 2.1 Departamento (tabla `departamentos`)
+Se podrá seleccionar un **modulo** para ver su información usando **modulos/modulo.html**.
 
-| Campo | Tipo | Restricciones |
-|---|---|---|
-| `id` | `Long` | Clave primaria |
-| `codigo` | `String` | Obligatorio, único, máximo 10 caracteres |
-| `nombre` | `String` | Obligatorio, máximo 60 caracteres |
-| `planta` | `Integer` | Planta del edificio donde está el departamento |
+El enlace estático de cada tarjeta card a "modulos/modulo.html", se tiene que sustituir por: **"@{/modulos/{id}(id=${modulo.id})}"**
 
-### 2.2 Profesor (tabla `profesores`)
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_2_modulo.png)
 
-| Campo | Tipo | Restricciones |
-|---|---|---|
-| `id` | `Long` | Clave primaria |
-| `nombre` | `String` | Obligatorio, máximo 40 caracteres |
-| `apellidos` | `String` | Obligatorio, máximo 80 caracteres |
-| `email` | `String` | Único, máximo 100 caracteres |
-| `activo` | `boolean` | Obligatorio |
-| `departamentoId` | `Long` | Columna `departamento_id`, obligatoria (solo el ID, sin relación JPA) |
+Desde el menú se mostrará todos los registros de **Calendario** usando **calendario/lista.html**.
 
-### 2.3 Portátil (tabla `portatiles`)
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_3_calendario.png)
 
-| Campo | Tipo | Restricciones |
-|---|---|---|
-| `id` | `Long` | Clave primaria |
-| `codigo` | `String` | Obligatorio, único, máximo 15 caracteres (ej. `PORT-001`) |
-| `marca` | `String` | Obligatorio, máximo 40 caracteres |
-| `modelo` | `String` | Obligatorio, máximo 40 caracteres |
-| `ram` | `Integer` | Memoria en GB |
-| `estado` | `EstadoPortatil` | Enum guardado como texto, obligatorio |
-| `profesorId` | `Long` | Columna `profesor_id`, **puede ser nula** (un portátil disponible no tiene profesor, solo el ID, sin relación JPA) |
-| `fechaAlta` | `LocalDate` | Obligatoria |
+Desde el menú se mostrará todos los registros de **Modulos** usando **modulos/lista.html**.
 
-### 2.4 Enum `EstadoPortatil`
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_4_modulos.png)
 
-Crea el enum en el paquete `entity` con cuatro valores. Cada valor tiene una descripción en español que se mostrará en la web:
+Desde el menú se mostrará todos los registros de **Profesores** usando **profesores/lista.html**.
 
-| Valor | Descripción |
-|---|---|
-| `DISPONIBLE` | Disponible |
-| `PRESTADO` | Prestado |
-| `REPARACION` | En reparación |
-| `BAJA` | De baja |
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_5_profesores.png)
 
-Para ello, el enum debe tener un atributo `descripcion` con su getter.
+Se mostrará información del recurso: **localhost:9000/api/modulos**.
 
-> Usa Lombok (`@Data`, `@NoArgsConstructor`, `@AllArgsConstructor`) en las entidades, como en el Repaso 1.
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_6_api_modulos.png)
 
-## 3. Repositorios JPA
+Se mostrará información del recurso: **localhost:9000/api/módulos/1**.
 
-Crea los repositorios en el paquete `repository`, extendiendo `JpaRepository`:
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_7_api_modulos_1.png)
+
+Se mostrará información del recurso: **localhost:9000/api/módulos/999**.
+
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_8_api_modulos_999.png)
+
+Se mostrará información del recurso: **localhost:9000/api/profesores**.
+
+![Repaso 1ª Eval](/sge/repaso1eval/repaso1eval_9_api_profesores.png)
+
+Al finalizar el proyecto se tendrá que hacer lo siguiente:
+- Doble clic en **clean-unlock.cmd**, para quitar archivos no necesarios y ocupar menos espacio.
+- Comprimir y entregar.
+
+## 1. Repositorios JPA
+
+Crea los repositorios en el paquete `repository`, extendiendo a `JpaRepository`:
 
 ```java
-public interface DepartamentoRepository extends JpaRepository<Departamento, Long> {
-}
+package com.iesdoctorbalmis.spring.repository;
 
-public interface ProfesorRepository extends JpaRepository<Profesor, Long> {
-}
-
-public interface PortatilRepository extends JpaRepository<Portatil, Long> {
-}
-```
-
-Cada repositorio tendrá automáticamente los métodos básicos como `findAll()`, `findById()`, `save()`, `delete()`, etc. **El ordenamiento y filtrado se hará en los controladores** usando las colecciones de Java (streams, lambdas, etc.).
-
-## 4. Datos iniciales (`import.sql`)
-
-Crea `src/main/resources/import.sql` con datos suficientes para que los listados tengan contenido variado:
-
-- Mínimo **4 departamentos**.
-- Mínimo **8 profesores**, con al menos **2 inactivos** y repartidos entre distintos departamentos.
-- Mínimo **15 portátiles**, con **todos los estados** representados y al menos **3 disponibles sin profesor**.
-
-Recuerda el orden de inserción: departamentos, después profesores y por último portátiles, porque hay claves ajenas.
-
-## 5. Controladores MVC y listados
-
-Crea tres controladores en el paquete `controller`. Cada uno inyecta sus repositorios **por constructor** y usa los métodos básicos como `findAll()`. **El ordenamiento y filtrado se hace en el controlador** usando streams de Java:
-
-| Controlador | Repositorios inyectados | Ruta | Plantilla | Contenido |
-|---|---|---|---|---|
-| `DepartamentosController` | `DepartamentoRepository` | `/departamentos` | `departamentos/lista` | Departamentos ordenados por nombre (usando `stream().sorted(...)`) |
-| `ProfesoresController` | `ProfesorRepository`, `DepartamentoRepository` | `/profesores` | `profesores/lista` | Profesores ordenados por apellidos (con stream), enriquecidos con el nombre de su departamento |
-| `PortatilesController` | `PortatilRepository`, `ProfesorRepository` | `/portatiles` | `portatiles/lista` | Portátiles ordenados por código (con stream), opcionalmente filtrados por estado |
-
-**Filtro de portátiles:** el método de `/portatiles` recibe un parámetro opcional `estado` (`@RequestParam(required = false)`). Si no llega, muestra todos ordenados por código; si llega, filtra solo los de ese estado ordenados por código. Así `/portatiles?estado=DISPONIBLE` funciona. Usa streams para filtrar y ordenar.
-
-## 6. Plantillas Thymeleaf
-
-- **Layout común:** crea `templates/fragments/layout.html` reutilizando el fragmento del [Repaso 2](/sge/repaso1eval/repaso5a). Añade una barra de navegación con enlaces a los tres listados, usando `@{...}`.
-- **`departamentos/lista.html`:** tabla con id, código, nombre y planta.
-- **`profesores/lista.html`:** tabla con nombre completo, email, nombre del departamento y una insignia (`badge`) verde si está activo o gris si no lo está (usa `th:classappend`).
-  - El nombre del departamento se obtiene del mapa o lista que el controlador pasa al modelo.
-- **`portatiles/lista.html`:** tabla con código, marca y modelo, RAM, estado y profesor. Requisitos:
-  - El estado se muestra con su **descripción** y con un color distinto para cada valor.
-  - Si el portátil no tiene profesor (profesorId es nulo), se muestra el texto **"Sin asignar"**.
-  - Si tiene profesor, se muestra el nombre completo del profesor (obtenido del mapa que pasa el controlador).
-  - Encima de la tabla aparecen enlaces para filtrar por cada estado y para ver todos. Muestra también el **número de resultados** con `#lists.size`.
-
-## 7. Ampliación opcional
-
-Si terminas antes, puedes añadir cualquiera de estas mejoras:
-
-- Resaltar en la navegación el enlace de la sección activa.
-- Mostrar en la cabecera de `/portatiles` el estado filtrado, por ejemplo: "Mostrando: Prestado (5)".
-- Hacer que el filtro por estado funcione también con un `<select>` dentro de un formulario `GET`.
-
-## 8. Pistas
-
-- Recuerda usar `@Column(name = "departamento_id")` en la entidad Profesor para mapear el campo `departamentoId` con la columna `departamento_id` en la base de datos.
-- En el controlador de Profesores:
-  - Usa `profesorRepository.findAll()` para obtener todos los profesores.
-  - Ordénalos por apellidos con `stream().sorted(Comparator.comparing(Profesor::getApellidos)).collect(Collectors.toList())`.
-  - Busca todos los departamentos con `departamentoRepository.findAll()` y crea un `Map<Long, String>` con ID → nombre.
-  - Pasa ambos al modelo.
-- En el controlador de Portátiles:
-  - Usa `portatilRepository.findAll()` para obtener todos los portátiles.
-  - Si llega parámetro `estado`, filtra con `stream().filter(p -> p.getEstado().equals(estadoParam))`.
-  - Ordena siempre por código.
-  - Busca todos los profesores y crea un `Map<Long, String>` con ID → nombre completo.
-  - Pasa los portátiles y el mapa al modelo.
-- Para comprobar los datos, abre `http://localhost:9000/h2-console` y consulta las tres tablas.
-
-## 9. Planificación sugerida (4 horas)
-
-| Bloque | Tiempo | Contenido |
-|---|---|---|
-| 1 | 30 min | Crear el proyecto y configurar `application.properties` |
-| 2 | 45 min | Entidades, enum `EstadoPortatil` y relaciones |
-| 3 | 45 min | Repositorios, consultas y `import.sql`. Comprobar en H2 |
-| 4 | 60 min | Controladores y listados, incluido el filtro |
-| 5 | 45 min | Layout y plantillas Thymeleaf |
-| 6 | 15 min | Pruebas en el navegador y revisión |
-| — | 60 min | Ampliación opcional y depuración de errores |
-
-## 10. Entrega
-
-### Estructura esperada
-
-```
-src/
-└── main/
-    ├── java/com/iesdoctorbalmis/repaso1ev/
-    │   ├── Repaso1evApplication.java
-    │   ├── controller/
-    │   │   ├── DepartamentosController.java
-    │   │   ├── ProfesoresController.java
-    │   │   └── PortatilesController.java
-    │   ├── entity/
-    │   │   ├── Departamento.java
-    │   │   ├── Profesor.java
-    │   │   ├── Portatil.java
-    │   │   └── EstadoPortatil.java
-    │   └── repository/
-    │       ├── DepartamentoRepository.java
-    │       ├── ProfesorRepository.java
-    │       └── PortatilRepository.java
-    └── resources/
-        ├── application.properties
-        ├── import.sql
-        └── templates/
-            ├── fragments/layout.html
-            ├── departamentos/lista.html
-            ├── profesores/lista.html
-            └── portatiles/lista.html
-```
-
-### Comprobación final
-
-Con la aplicación en marcha (`mvn spring-boot:run`), estas URLs deben funcionar:
-
-| URL | Resultado esperado |
-|---|---|
-| `http://localhost:9000/departamentos` | Listado de departamentos ordenados por nombre |
-| `http://localhost:9000/profesores` | Listado de profesores con su departamento |
-| `http://localhost:9000/portatiles` | Listado completo de portátiles, incluidos los que no tienen profesor |
-| `http://localhost:9000/portatiles?estado=DISPONIBLE` | Solo portátiles disponibles |
-| `http://localhost:9000/h2-console` | Consola H2 con las tres tablas |
-
-### Requisitos de entrega
-
-1. **Repositorio Git:** crea un repositorio en tu organización llamado **Repaso1ev_Apellido1_Nombre** (ejemplo: **Repaso1ev_Estañ_Luis**).
-2. **Commits:** haz commits a medida que avanzas, con mensajes descriptivos (ej.: "Añadir entidades JPA", "Crear consultas con JOIN FETCH", "Añadir filtro por estado en portátiles").
-3. **Subida:** usa el Control de Código Fuente de VS Code para hacer commit y push.
-
-## 11. Criterios de evaluación
-
-| Criterio | Puntos |
-|---|---|
-| Entidades y enum, mapeo correcto de campos (anotaciones `@Column` para IDs) | 2 |
-| Repositorios extendiendo JpaRepository (sin consultas personalizadas) | 1 |
-| Datos iniciales en `import.sql` que cumplen los mínimos | 1 |
-| Controladores con inyección por constructor, uso de streams para ordenar/filtrar, enriquecimiento con mapas | 3 |
-| Plantillas con layout, `th:each`, `th:classappend`, uso de mapas para mostrar nombres | 2 |
-| Ampliación opcional | +1 |
-
----
-
-## 12. Soluciones de referencia (solo para el profesor)
-
-### 12.1 Entidades JPA
-
-#### EstadoPortatil.java
-
-```java
-package com.iesdoctorbalmis.repaso1ev.entity;
-
-public enum EstadoPortatil {
-    DISPONIBLE("Disponible"),
-    PRESTADO("Prestado"),
-    REPARACION("En reparación"),
-    BAJA("De baja");
-
-    private final String descripcion;
-
-    EstadoPortatil(String descripcion) {
-        this.descripcion = descripcion;
-    }
-
-    public String getDescripcion() {
-        return descripcion;
-    }
-}
-```
-
-#### Departamento.java
-
-```java
-package com.iesdoctorbalmis.repaso1ev.entity;
-
-import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Entity
-@Table(name = "departamentos")
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
-public class Departamento {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(length = 10, nullable = false, unique = true)
-    private String codigo;
-
-    @Column(length = 60, nullable = false)
-    private String nombre;
-
-    private Integer planta;
-}
-```
-
-#### Profesor.java
-
-```java
-package com.iesdoctorbalmis.repaso1ev.entity;
-
-import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-@Entity
-@Table(name = "profesores")
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
-public class Profesor {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(length = 40, nullable = false)
-    private String nombre;
-
-    @Column(length = 80, nullable = false)
-    private String apellidos;
-
-    @Column(length = 100, unique = true)
-    private String email;
-
-    @Column(nullable = false)
-    private boolean activo;
-
-    @Column(name = "departamento_id", nullable = false)
-    private Long departamentoId;
-}
-```
-
-#### Portatil.java
-
-```java
-package com.iesdoctorbalmis.repaso1ev.entity;
-
-import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Data;
-import lombok.NoArgsConstructor;
-
-import java.time.LocalDate;
-
-@Entity
-@Table(name = "portatiles")
-@Data
-@NoArgsConstructor
-@AllArgsConstructor
-public class Portatil {
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(length = 15, nullable = false, unique = true)
-    private String codigo;
-
-    @Column(length = 40, nullable = false)
-    private String marca;
-
-    @Column(length = 40, nullable = false)
-    private String modelo;
-
-    private Integer ram;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private EstadoPortatil estado;
-
-    @Column(name = "profesor_id")
-    private Long profesorId;
-
-    @Column(nullable = false)
-    private LocalDate fechaAlta;
-}
-```
-
-### 12.2 Repositorios
-
-#### DepartamentoRepository.java
-
-```java
-package com.iesdoctorbalmis.repaso1ev.repository;
-
-import com.iesdoctorbalmis.repaso1ev.entity.Departamento;
 import org.springframework.data.jpa.repository.JpaRepository;
+import com.iesdoctorbalmis.spring.entity.Modulos;
 
-public interface DepartamentoRepository extends JpaRepository<Departamento, Long> {
+public interface ModulosRepository extends JpaRepository<Modulos, Long> {
+    
 }
 ```
 
-#### ProfesorRepository.java
-
 ```java
-package com.iesdoctorbalmis.repaso1ev.repository;
+package com.iesdoctorbalmis.spring.repository;
 
-import com.iesdoctorbalmis.repaso1ev.entity.Profesor;
 import org.springframework.data.jpa.repository.JpaRepository;
+import com.iesdoctorbalmis.spring.entity.Calendario;
 
-public interface ProfesorRepository extends JpaRepository<Profesor, Long> {
+public interface CalendarioRepository extends JpaRepository<Calendario, Long> {
+    
 }
 ```
 
-#### PortatilRepository.java
-
 ```java
-package com.iesdoctorbalmis.repaso1ev.repository;
+package com.iesdoctorbalmis.spring.repository;
 
-import com.iesdoctorbalmis.repaso1ev.entity.Portatil;
 import org.springframework.data.jpa.repository.JpaRepository;
+import com.iesdoctorbalmis.spring.entity.Profesores;
 
-public interface PortatilRepository extends JpaRepository<Portatil, Long> {
+public interface ProfesoresRepository extends JpaRepository<Profesores, Long> {
+    
 }
 ```
 
-### 12.3 Controladores
+## 2. Plantillas Thymeleaf - Básico
 
-#### DepartamentosController.java
+### Layout: fragments/layout.html
+
+Creamos `templates/fragments/layout.html` copiando del fichero `index.html` de la carpeta `static`, desde el principio hasta el inicio de la etiqueta `<main>`, después ponemos `<th:block th:replace="${content}" />`, y teminamos desde el final de la etiqueta `</main>` hasta el final.
+
+```html
+<html lang="es">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Inicio — Exámenes</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" href="css/examenes.css" />
+</head>
+<body class="exam-body">
+    <div class="container-fluid py-3">
+        <div class="row d-flex justify-content-center align-items-center g-3">
+            <div style="text-align: left;" class="col-md-3 col-lg-3 col-xl-2">
+                <img id="logo_IES" src="img/Logo_IES.png" class="img-fluid" alt="Logo_IES" />
+            </div>
+            <div class="col-md-6 col-lg-6 col-xl-8">
+                <div class="hero-title">
+                    <p><i class="bi bi-calendar2-week"></i> Calendario de Exámenes</p>
+                    <small>CFGS DAM · IES Doctor Balmis</small>
+                </div>
+            </div>
+            <div style="text-align: right;" class="col-md-3 col-lg-3 col-xl-2">
+                <img id="logo_GVA" src="img/gva.png" class="img-fluid" alt="Logo_GVA" />
+            </div>
+        </div>
+    </div>
+    <!-- Menú de navegación con navbar -->
+    <nav class="navbar navbar-expand-lg navbar-dark exam-navbar sticky-top">
+        <div class="container-fluid px-3">
+            <a class="navbar-brand d-flex align-items-center gap-2" href="#">
+                <i class="bi bi-mortarboard-fill"></i> Exámenes DAM
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
+                    data-bs-target="#menuPrincipal" aria-controls="menuPrincipal"
+                    aria-expanded="false" aria-label="Mostrar menú">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="menuPrincipal">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="calendario/lista.html"><i class="bi bi-calendar3"></i> Calendario</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="modulos/lista.html"><i class="bi bi-journal-code"></i> Módulos</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="profesores/lista.html"><i class="bi bi-person-workspace"></i> Profesorado</a>
+                    </li>                    
+                </ul>
+                <span class="exam-avatar" title="Usuario"><i class="bi bi-person-fill"></i></span>
+            </div>
+        </div>
+    </nav>
+    <main class="container-fluid px-4 py-2">
+        <th:block th:replace="${content}" />
+    </main>
+    <footer class="exam-footer text-center py-2">
+        <p class="mb-0"><i class="bi bi-code-slash"></i> Calendario de Exámenes · DAM · IES Doctor Balmis</p>
+    </footer>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>	
+</body>
+</html>
+```
+
+Ahora hay que terminar de hacer las adaptaciones de Thymeleaf.
+- Sustituimos la primera línea de `<html lang="es">` por :
+  ```html  
+    <!DOCTYPE html>
+    <html lang="es" xmlns:th="http://www.thymeleaf.org"
+                          th:fragment="layout(title, content)">
+  ```
+- En la última línea de `<head>`, sustituimos `href="css/examenes.css"` por `th:href="@{/css/examenes.css}"`
+- En el menú, sustituimos `href="calendario/lista.html"` por `th:href="@{/calendario}"`.
+- En el menú, sustituimos `href="modulos/lista.html"` por `th:href="@{/modulos}"`.
+- En el menú, sustituimos `href="profesores/lista.html"` por `th:href="@{/profesores}"`.
+
+Después de los cambios anteriores, nos quedará la plantilla completada.
+
+```html
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:fragment="layout(title, content)">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title th:replace="${title}">Exámenes</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Source+Serif+4:opsz,wght@8..60,500;8..60,700&display=swap" rel="stylesheet" />
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
+    <link rel="stylesheet"
+          href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" />
+    <link rel="stylesheet" th:href="@{/css/examenes.css}" />
+</head>
+<body class="exam-body">
+    <div class="container-fluid py-3">
+        <div class="row d-flex justify-content-center align-items-center g-3">
+            <div style="text-align: left;" class="col-md-3 col-lg-3 col-xl-2">
+                <img id="logo_IES" src="/img/Logo_IES.png" class="img-fluid" alt="Logo_IES" />
+            </div>
+            <div class="col-md-6 col-lg-6 col-xl-8">
+                <div class="hero-title">
+                    <p><i class="bi bi-calendar2-week"></i> Calendario de Exámenes</p>
+                    <small>CFGS DAM · IES Doctor Balmis</small>
+                </div>
+            </div>
+            <div style="text-align: right;" class="col-md-3 col-lg-3 col-xl-2">
+                <img id="logo_GVA" src="/img/gva.png" class="img-fluid" alt="Logo_GVA" />
+            </div>
+        </div>
+    </div>
+    <!-- Menú de navegación con navbar -->
+    <nav class="navbar navbar-expand-lg navbar-dark exam-navbar sticky-top">
+        <div class="container-fluid px-3">
+            <a class="navbar-brand d-flex align-items-center gap-2" th:href="@{/}">
+                <i class="bi bi-mortarboard-fill"></i> Exámenes DAM
+            </a>
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse"
+                    data-bs-target="#menuPrincipal" aria-controls="menuPrincipal"
+                    aria-expanded="false" aria-label="Mostrar menú">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            <div class="collapse navbar-collapse" id="menuPrincipal">
+                <ul class="navbar-nav me-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" th:href="@{/calendario}"><i class="bi bi-calendar3"></i> Calendario</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" th:href="@{/modulos}"><i class="bi bi-journal-code"></i> Módulos</a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" th:href="@{/profesores}"><i class="bi bi-person-workspace"></i> Profesorado</a>
+                    </li>                    
+                </ul>
+                <span class="exam-avatar" title="Usuario"><i class="bi bi-person-fill"></i></span>
+            </div>
+        </div>
+    </nav>
+    <main class="container-fluid px-4 py-2">
+        <th:block th:replace="${content}" />
+    </main>
+    <footer class="exam-footer text-center py-2">
+        <p class="mb-0"><i class="bi bi-code-slash"></i> Calendario de Exámenes · DAM · IES Doctor Balmis</p>
+    </footer>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+```
+
+### Inicio: index.html
+
+Creamos `templates/index.html` copiando el fichero `index.html` de la carpeta `static`, y realizamos los siguientes cambios.
+
+- Sustituimos la primera línea de `<html lang="es">` por :
+  ```html  
+    <!DOCTYPE html>
+    <html lang="es" xmlns:th="http://www.thymeleaf.org"
+          th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+  ```
+- En la etiqueta `<head>` solo dejamos `<title>Inicio — Exámenes</title>`, borrando el resto.
+- En la etiqueta `<body>` la primera línea tiene que ser : `<th:block th:fragment="main-content">`, borrando lo que haya debajo hasta la etiqueta `<main>` incluida, mientras que la etiqueta `<section>` se mantiene como está.
+- Después de la etiqueta `<section>` dejamos por ahora lo que hay hasta las etiquetas `</main><footer><script>` que las sustituimos por `</th:block>`.
+
+```html
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title>Inicio — Exámenes</title>
+</head>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <section class="dashboard-intro mb-2">
+            <h2 class="mb-2">Panel de Módulos</h2>
+        </section>
+            <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-4 row-cols-xxl-5 g-3">
+                <div class="col">
+                    <a class="module-card-link" href="modulos/modulo.html">
+                    <div class="module-card w-100">
+                        <div class="module-image-wrap">
+                            <img class="module-image"
+                                src="img/SGE.png"
+                                alt="Imagen de SGE" />
+                        </div>
+                        <div class="module-content">
+                            <h3>SGE</h3>
+                            <p>Sistemas de Gestión Empresarial</p>
+                        </div>
+                    </div>
+                    </a>
+                </div>
+            </div>
+    </th:block>
+</body>
+</html>
+```
+
+Ahora hay que terminar de hacer las adaptaciones de Thymeleaf.
+
+- A la etiqueta `<div class="col">` se le añade ` th:each="modulo : ${modulos}"` al final.
+- Sustituimos `href="modulos/modulo.html"` por `th:href="@{/modulos/{id}(id=${modulo.id})}"`.
+- En `img` sustituimos `src="img/SGE.png"` por `th:src="@{'/img/' + ${modulo.imagen}}"` y sustituimos `alt="Imagen de SGE"` por `th:alt="${'Imagen de ' + modulo.nombreCorto}"`.
+- A la etiqueta `<h3>SGE</h3>` se le añade ` th:text="${modulo.nombreCorto}"` al final.
+- A la etiqueta `<p>Sistemas de Gestión Empresarial</p>` se le añade ` th:text="${modulo.nombre}"` al final.
+
+Después de los cambios anteriores, nos quedará la plantilla completada.
+
+```html
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title>Inicio — Exámenes</title>
+</head>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <section class="dashboard-intro mb-2">
+            <h2 class="mb-2">Panel de Módulos</h2>
+        </section>
+        <div class="row row-cols-1 row-cols-sm-2 row-cols-lg-3 row-cols-xl-4 row-cols-xxl-5 g-3">
+            <div class="col" th:each="modulo : ${modulos}">
+                <a class="module-card-link" th:href="@{/modulos/{id}(id=${modulo.id})}">
+                <div class="module-card w-100">
+                    <div class="module-image-wrap">     
+                        <img class="module-image"   
+                            th:src="@{'/img/' + ${modulo.imagen}}"
+                            th:alt="${'Imagen de ' + modulo.nombreCorto}" />
+                    </div>
+                    <div class="module-content">
+                        <h3 th:text="${modulo.nombreCorto}">SGE</h3>
+                        <p th:text="${modulo.nombre}">Sistemas de Gestión Empresarial</p>
+                    </div>
+                </div>
+                </a>
+            </div>
+        </div>
+    </th:block>
+</body>
+</html>
+```
+
+## 3. Controlador de Inicio
+
+Creamos en la carpeta `controller` el controlador para mostrar la página de `Inicio` llamado `HomeController.java`, que mostrará todos los módulos en tarjetas. 
 
 ```java
-package com.iesdoctorbalmis.repaso1ev.controller;
+package com.iesdoctorbalmis.spring.controller;
 
-import com.iesdoctorbalmis.repaso1ev.repository.DepartamentoRepository;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-
-import java.util.Comparator;
-import java.util.stream.Collectors;
+import com.iesdoctorbalmis.spring.repository.ModulosRepository;
 
 @Controller
-@RequestMapping("/departamentos")
-public class DepartamentosController {
-    private final DepartamentoRepository departamentoRepository;
+public class HomeController {
 
-    public DepartamentosController(DepartamentoRepository departamentoRepository) {
-        this.departamentoRepository = departamentoRepository;
+    private final ModulosRepository modulosRepository;
+
+    public HomeController(ModulosRepository modulosRepository) {
+        this.modulosRepository = modulosRepository;
+    }
+
+    @GetMapping("/")
+    public String index(Model model) {
+        model.addAttribute("modulos", modulosRepository.findAll());
+        return "index";
+    }
+}
+```
+
+## 4. Ejecución del Inicio
+
+Probamos a ejecutar para ver si se muestra el Inicio, de forma gráfica desde el icono lateral de `Spring Boot Dashboard`, o desde el terminal.
+
+```bash
+mvn spring-boot:run
+```
+
+## 5. Controlador ModulosController
+
+Creamos en la carpeta `controller` el controlador `ModulosController.java`, que mostrará el listado de los módulos y la información individual del módulo seleccionado en el Inicio. 
+
+```java
+package com.iesdoctorbalmis.spring.controller;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.RequestMapping;
+import com.iesdoctorbalmis.spring.repository.ModulosRepository;
+
+@Controller
+@RequestMapping("/modulos")
+public class ModulosController {
+
+    private final ModulosRepository modulosRepository;
+
+    public ModulosController(ModulosRepository modulosRepository) {
+        this.modulosRepository = modulosRepository;
     }
 
     @GetMapping
     public String lista(Model model) {
-        var departamentos = departamentoRepository.findAll().stream()
-                .sorted(Comparator.comparing(d -> d.getNombre()))
-                .collect(Collectors.toList());
-        model.addAttribute("departamentos", departamentos);
-        return "departamentos/lista";
+        model.addAttribute("modulos", modulosRepository.findAll());
+        return "modulos/lista";
+    }
+
+    @GetMapping("/{id}")
+    public String detalle(@PathVariable Long id, Model model) {
+        model.addAttribute("modulo", modulosRepository.findById(id).orElse(null));
+        return "modulos/modulo";
     }
 }
 ```
 
-#### ProfesoresController.java
+## 6. Plantillas html llamadas desde ModulosController
 
-```java
-package com.iesdoctorbalmis.repaso1ev.controller;
+### Desde Inicio: modulos/modulo.html
 
-import com.iesdoctorbalmis.repaso1ev.entity.Profesor;
-import com.iesdoctorbalmis.repaso1ev.repository.DepartamentoRepository;
-import com.iesdoctorbalmis.repaso1ev.repository.ProfesorRepository;
-import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
+En `templates` creamos la carpeta `modulos` y dentro creamos el fichero `modulo.html` copiando el fichero `modulos/modulo.html` de la carpeta `static`, y realizamos los siguientes cambios.
 
-import java.util.Comparator;
-import java.util.Map;
-import java.util.stream.Collectors;
-
-@Controller
-@RequestMapping("/profesores")
-public class ProfesoresController {
-    private final ProfesorRepository profesorRepository;
-    private final DepartamentoRepository departamentoRepository;
-
-    public ProfesoresController(ProfesorRepository profesorRepository, 
-                                DepartamentoRepository departamentoRepository) {
-        this.profesorRepository = profesorRepository;
-        this.departamentoRepository = departamentoRepository;
-    }
-
-    @GetMapping
-    public String lista(Model model) {
-        var profesores = profesorRepository.findAll().stream()
-                .sorted(Comparator.comparing(Profesor::getApellidos))
-                .collect(Collectors.toList());
-        
-        Map<Long, String> departamentosPorId = departamentoRepository.findAll().stream()
-                .collect(Collectors.toMap(d -> d.getId(), d -> d.getNombre()));
-        
-        model.addAttribute("profesores", profesores);
-        model.addAttribute("departamentosPorId", departamentosPorId);
-        return "profesores/lista";
-    }
-}
-```
-
-#### PortatilesController.java
-
-```java
-package com.iesdoctorbalmis.repaso1ev.controller;
-
-import com.iesdoctorbalmis.repaso1ev.entity.EstadoPortatil;
-import com.iesdoctorbalmis.repaso1ev.entity.Portatil;
-import com.iesdoctorbalmis.repaso1ev.repository.PortatilRepository;
-import com.iesdoctorbalmis.repaso1ev.repository.ProfesorRepository;
-import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
-import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
-
-import java.util.Comparator;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
-
-@Controller
-@RequestMapping("/portatiles")
-public class PortatilesController {
-    private final PortatilRepository portatilRepository;
-    private final ProfesorRepository profesorRepository;
-
-    public PortatilesController(PortatilRepository portatilRepository,
-                               ProfesorRepository profesorRepository) {
-        this.portatilRepository = portatilRepository;
-        this.profesorRepository = profesorRepository;
-    }
-
-    @GetMapping
-    public String lista(@RequestParam(required = false) String estado, Model model) {
-        List<Portatil> portatiles = portatilRepository.findAll().stream()
-                .filter(p -> estado == null || p.getEstado().name().equals(estado))
-                .sorted(Comparator.comparing(Portatil::getCodigo))
-                .collect(Collectors.toList());
-        
-        Map<Long, String> profesoresPorId = profesorRepository.findAll().stream()
-                .collect(Collectors.toMap(
-                    p -> p.getId(), 
-                    p -> p.getNombre() + " " + p.getApellidos()
-                ));
-        
-        model.addAttribute("portatiles", portatiles);
-        model.addAttribute("profesoresPorId", profesoresPorId);
-        model.addAttribute("estadoSeleccionado", estado);
-        return "portatiles/lista";
-    }
-}
-```
-
-### 12.4 Datos iniciales (import.sql)
-
-```sql
--- Departamentos
-INSERT INTO departamentos (codigo, nombre, planta) VALUES ('INF', 'Informática', 2);
-INSERT INTO departamentos (codigo, nombre, planta) VALUES ('MAT', 'Matemáticas', 1);
-INSERT INTO departamentos (codigo, nombre, planta) VALUES ('FIS', 'Física', 1);
-INSERT INTO departamentos (codigo, nombre, planta) VALUES ('LEN', 'Lengua', 3);
-
--- Profesores
-INSERT INTO profesores (nombre, apellidos, email, activo, departamento_id) VALUES ('Juan', 'García López', 'juan.garcia@iesdoctorbalmis.es', true, 1);
-INSERT INTO profesores (nombre, apellidos, email, activo, departamento_id) VALUES ('María', 'Rodríguez Martín', 'maria.rodriguez@iesdoctorbalmis.es', true, 1);
-INSERT INTO profesores (nombre, apellidos, email, activo, departamento_id) VALUES ('Carlos', 'López Fernández', 'carlos.lopez@iesdoctorbalmis.es', false, 2);
-INSERT INTO profesores (nombre, apellidos, email, activo, departamento_id) VALUES ('Elena', 'Martínez García', 'elena.martinez@iesdoctorbalmis.es', true, 2);
-INSERT INTO profesores (nombre, apellidos, email, activo, departamento_id) VALUES ('Pedro', 'Sánchez Díaz', 'pedro.sanchez@iesdoctorbalmis.es', true, 3);
-INSERT INTO profesores (nombre, apellidos, email, activo, departamento_id) VALUES ('Rosa', 'Fernández López', 'rosa.fernandez@iesdoctorbalmis.es', false, 3);
-INSERT INTO profesores (nombre, apellidos, email, activo, departamento_id) VALUES ('Luis', 'Gómez Torres', 'luis.gomez@iesdoctorbalmis.es', true, 4);
-INSERT INTO profesores (nombre, apellidos, email, activo, departamento_id) VALUES ('Ana', 'Jiménez Ruiz', 'ana.jimenez@iesdoctorbalmis.es', true, 4);
-
--- Portátiles
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-001', 'Dell', 'Latitude 5550', 16, 'DISPONIBLE', NULL, '2025-01-15');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-002', 'HP', 'ProBook 450', 8, 'DISPONIBLE', NULL, '2025-01-15');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-003', 'Lenovo', 'ThinkPad E16', 16, 'PRESTADO', 1, '2025-01-10');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-004', 'Dell', 'Latitude 5440', 8, 'PRESTADO', 2, '2025-01-10');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-005', 'HP', 'EliteBook 840', 16, 'PRESTADO', 4, '2025-01-08');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-006', 'Lenovo', 'ThinkPad X1', 32, 'REPARACION', NULL, '2024-12-20');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-007', 'Dell', 'Latitude 3000', 4, 'BAJA', NULL, '2023-06-01');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-008', 'ASUS', 'VivoBook 14', 8, 'DISPONIBLE', NULL, '2025-02-01');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-009', 'HP', 'Pavilion 15', 8, 'REPARACION', NULL, '2025-01-25');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-010', 'Lenovo', 'IdeaPad 5', 16, 'PRESTADO', 5, '2025-01-12');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-011', 'Dell', 'Latitude 5550', 16, 'PRESTADO', 7, '2025-01-14');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-012', 'HP', 'ZBook Fury', 32, 'PRESTADO', 8, '2025-01-11');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-013', 'ASUS', 'ROG Book', 16, 'REPARACION', NULL, '2025-01-20');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-014', 'Lenovo', 'ThinkBook 13', 8, 'BAJA', NULL, '2023-11-15');
-INSERT INTO portatiles (codigo, marca, modelo, ram, estado, profesor_id, fecha_alta) VALUES ('PORT-015', 'Dell', 'Inspiron 15', 8, 'DISPONIBLE', NULL, '2024-10-05');
-```
-
-### 12.5 Plantillas Thymeleaf
-
-#### templates/departamentos/lista.html
+- Sustituimos la primera línea de `<html lang="es">` por :
+  ```html  
+    <!DOCTYPE html>
+    <html lang="es" xmlns:th="http://www.thymeleaf.org"
+          th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+  ```
+- En la etiqueta `<head>` solo dejamos `<title th:text="${modulo.nombreCorto + ' - ' + modulo.nombre + ' — Exámenes'}">Módulo — Exámenes</title>`, borrando el resto.
+- En la etiqueta `<body>` la primera línea tiene que ser : `<th:block th:fragment="main-content">`, borrando lo que haya debajo hasta la etiqueta `<main>` incluida, mientras que desde la etiqueta ` <div class="row g-0 align-items-stretch module-detail-image-side">` se mantiene como está.
+- Por el final, sustituimos las etiquetas `</main><footer><script>` por `</th:block>`.
 
 ```html
 <!DOCTYPE html>
-<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Departamentos</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <title th:text="${modulo.nombreCorto + ' - ' + modulo.nombre + ' — Exámenes'}">Módulo — Exámenes</title>
 </head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-        <div class="container-fluid">
-            <a class="navbar-brand" href="/">Gestor de Portátiles</a>
-            <div class="collapse navbar-collapse">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" th:href="@{/departamentos}">Departamentos</a></li>
-                    <li class="nav-item"><a class="nav-link" th:href="@{/profesores}">Profesores</a></li>
-                    <li class="nav-item"><a class="nav-link" th:href="@{/portatiles}">Portátiles</a></li>
-                </ul>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <div class="module-detail-card card border-0">
+            <div class="row g-0 align-items-stretch module-detail-image-side">
+                <div class="col-lg-4">
+                    <img class="module-detail-image" 
+                        src="../img/SGE.png"
+                        alt="Imagen de SGE" />
+                </div>
+                <div class="col-lg-6">
+                    <div class="card-body module-detail-content">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                            <h2 class="module-detail-title mb-2">SGE · Sistemas de Gestión Empresarial</h2>
+                        </div>
+                        <div class="module-detail-grid">
+                            <div class="module-detail-item">
+                                <span class="label">Tipo de examen</span>
+                                <span class="value">Examen Práctico</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Duración de examen</span>
+                                <span class="value">2 h</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Fecha de examen</span>
+                                <span class="value">martes 30 de noviembre</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Hora de examen</span>
+                                <span class="value">18:30</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Horas semanales</span>
+                                <span class="value">4</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Horas totales</span>
+                                <span class="value">133</span>
+                            </div>
+                        </div>
+                        <div class="module-detail-notes mt-3">
+                            <h3>Observaciones</h3>
+                            <p class="mb-0">85% Exámenes + 15% Actividades</p>
+                        </div>      
+                        <a class="btn btn-outline-primary btn-sm mt-3" href="../index.html">
+                            <i class="bi bi-arrow-left"></i> Volver
+                        </a>
+                    </div>
+                </div>
+                <div class="col-lg-1">
+                </div>
             </div>
         </div>
-    </nav>
-
-    <div class="container mt-4">
-        <h1>Listado de Departamentos</h1>
-        <table class="table table-striped table-hover">
-            <thead class="table-dark">
-                <tr>
-                    <th>ID</th>
-                    <th>Código</th>
-                    <th>Nombre</th>
-                    <th>Planta</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr th:each="dept : ${departamentos}">
-                    <td th:text="${dept.id}"></td>
-                    <td th:text="${dept.codigo}"></td>
-                    <td th:text="${dept.nombre}"></td>
-                    <td th:text="${dept.planta}"></td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
+    </th:block>
 </body>
 </html>
 ```
 
-#### templates/profesores/lista.html
+Ahora hay que terminar de hacer las adaptaciones de Thymeleaf.
+
+- En `img` sustituimos `src="../img/SGE.png"` por `th:src="@{'/img/' + ${modulo.imagen}}"` y sustituimos `alt="Imagen de SGE"` por `th:alt="${'Imagen de ' + modulo.nombreCorto}"`.
+- A la etiqueta `<h2 class="module-detail-title mb-2">` se le añade ` th:text="${modulo.nombreCorto + ' · ' + modulo.nombre}"` al final.
+- A la etiqueta `<span class="value">Examen Práctico</span>` se le añade ` th:text="${modulo.tipoExamen.descripcion}"` al final.
+- A la etiqueta `<span class="value">2 h</span>` se le añade ` th:text="${modulo.duracionExamen + ' h'}"` al final.
+- A la etiqueta `<span class="value">martes 30 de noviembre</span>` se le añade ` th:text="${#temporals.format(modulo.fechaExamen, 'EEEE d ''de'' MMMM', #locale)}"` al final.
+- A la etiqueta `<span class="value">18:30</span>` se le añade ` th:text="${#temporals.format(modulo.horaExamen, 'HH:mm')}"` al final.
+- A la etiqueta `<span class="value">4</span>` se le añade ` th:text="${modulo.horasSemanales}"` al final.
+- A la etiqueta `<span class="value">133</span>` se le añade ` th:text="${modulo.horasTotales}"` al final.
+- A la etiqueta `<p class="mb-0">85% Exámenes + 15% Actividades</p>` se le añade ` th:text="${modulo.observaciones}"` al final.
+- El enlace del botón de Volver `href="../index.html"` se cambia por ` th:href="@{/}"`.
+
+Después de los cambios anteriores, nos quedará la plantilla completada.
 
 ```html
 <!DOCTYPE html>
-<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Profesores</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
+    <title th:text="${modulo.nombreCorto + ' - ' + modulo.nombre + ' — Exámenes'}">Módulo — Exámenes</title>
 </head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-        <div class="container-fluid">
-            <a class="navbar-brand" href="/">Gestor de Portátiles</a>
-            <div class="collapse navbar-collapse">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" th:href="@{/departamentos}">Departamentos</a></li>
-                    <li class="nav-item"><a class="nav-link" th:href="@{/profesores}">Profesores</a></li>
-                    <li class="nav-item"><a class="nav-link" th:href="@{/portatiles}">Portátiles</a></li>
-                </ul>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <div class="module-detail-card card border-0">
+            <div class="row g-0 align-items-stretch module-detail-image-side">
+                <div class="col-lg-4">
+                    <img class="module-detail-image" 
+                        th:src="@{'/img/' + ${modulo.imagen}}"
+                        th:alt="${'Imagen de ' + modulo.nombreCorto}" />
+                </div>
+                <div class="col-lg-6">
+                    <div class="card-body module-detail-content">
+                        <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+                            <h2 class="module-detail-title mb-2" th:text="${modulo.nombreCorto + ' · ' + modulo.nombre}">SGE · Sistemas de Gestión Empresarial</h2>
+                        </div>
+                        <div class="module-detail-grid">
+                            <div class="module-detail-item">
+                                <span class="label">Tipo de examen</span>
+                                <span class="value" th:text="${modulo.tipoExamen.descripcion}">Examen Práctico</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Duración de examen</span>
+                                <span class="value" th:text="${modulo.duracionExamen + ' h'}">2 h</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Fecha de examen</span>
+                                <span class="value" th:text="${#temporals.format(modulo.fechaExamen, 'EEEE d ''de'' MMMM', #locale)}">lunes 30 de noviembre</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Hora de examen</span>
+                                <span class="value" th:text="${#temporals.format(modulo.horaExamen, 'HH:mm')}">18:30</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Horas semanales</span>
+                                <span class="value" th:text="${modulo.horasSemanales}">4</span>
+                            </div>
+                            <div class="module-detail-item">
+                                <span class="label">Horas totales</span>
+                                <span class="value" th:text="${modulo.horasTotales}">133</span>
+                            </div>
+                        </div>
+                        <div class="module-detail-notes mt-3">
+                            <h3>Observaciones</h3>
+                            <p class="mb-0" th:text="${modulo.observaciones}">85% Exámenes + 15% Actividades</p>
+                        </div>      
+                        <a class="btn btn-outline-primary btn-sm mt-3" th:href="@{/}">
+                            <i class="bi bi-arrow-left"></i> Volver
+                        </a>
+                    </div>
+                </div>
+                <div class="col-lg-1">
+                </div>
             </div>
         </div>
-    </nav>
-
-    <div class="container mt-4">
-        <h1>Listado de Profesores</h1>
-        <table class="table table-striped table-hover">
-            <thead class="table-dark">
-                <tr>
-                    <th>Nombre Completo</th>
-                    <th>Email</th>
-                    <th>Departamento</th>
-                    <th>Estado</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr th:each="prof : ${profesores}">
-                    <td th:text="${prof.nombre} + ' ' + ${prof.apellidos}"></td>
-                    <td th:text="${prof.email}"></td>
-                    <td th:text="${departamentosPorId.get(prof.departamentoId)}"></td>
-                    <td>
-                        <span th:if="${prof.activo}" class="badge bg-success">Activo</span>
-                        <span th:unless="${prof.activo}" class="badge bg-secondary">Inactivo</span>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
+    </th:block>
 </body>
 </html>
 ```
 
-#### templates/portatiles/lista.html
+### Desde el menú: modulos/lista.html
+
+En `templates/modulos` creamos el fichero `lista.html` copiando el fichero `modulos/lista.html` de la carpeta `static`, y realizamos los siguientes cambios.
+
+- Sustituimos la primera línea de `<html lang="es">` por :
+  ```html  
+    <!DOCTYPE html>
+    <html lang="es" xmlns:th="http://www.thymeleaf.org"
+          th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+  ```
+- En la etiqueta `<head>` solo dejamos `<title>Módulos — Exámenes</title>`, borrando el resto.
+- En la etiqueta `<body>` la primera línea tiene que ser : `<th:block th:fragment="main-content">`, borrando lo que haya debajo hasta la etiqueta `<main>` incluida, mientras que desde la etiqueta ` <section>` se mantiene como está.
+- Por el final, sustituimos las etiquetas `</main><footer><script>` por `</th:block>`.
 
 ```html
 <!DOCTYPE html>
-<html lang="es" xmlns:th="http://www.thymeleaf.org">
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Portátiles</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
-    <style>
-        .badge-disponible { background-color: #28a745; }
-        .badge-prestado { background-color: #007bff; }
-        .badge-reparacion { background-color: #ffc107; color: black; }
-        .badge-baja { background-color: #6c757d; }
-    </style>
+    <title>Módulos — Exámenes</title>
 </head>
-<body>
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-        <div class="container-fluid">
-            <a class="navbar-brand" href="/">Gestor de Portátiles</a>
-            <div class="collapse navbar-collapse">
-                <ul class="navbar-nav ms-auto">
-                    <li class="nav-item"><a class="nav-link" th:href="@{/departamentos}">Departamentos</a></li>
-                    <li class="nav-item"><a class="nav-link" th:href="@{/profesores}">Profesores</a></li>
-                    <li class="nav-item"><a class="nav-link" th:href="@{/portatiles}">Portátiles</a></li>
-                </ul>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <section class="dashboard-intro mb-2 d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <h2 class="mb-0">Listado de Módulos</h2>
+        </section>
+        <div class="card border-0 p-2">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width: 11%;">Nombre</th>
+                            <th style="width: 27%;">Nombre Completo</th>
+                            <th style="text-align: center; width: 11%;">Fecha Examen</th>
+                            <th style="text-align: center; width: 10%;">Hora Examen</th>
+                            <th style="text-align: center; width: 11%;">Tipo Examen</th>
+                            <th style="text-align: center; width: 10%;">Tiempo Examen</th>
+                            <th style="text-align: center; width: 10%;">Horas Sem.</th>
+                            <th style="text-align: center; width: 10%;">Horas Tot.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>SGE</td>
+                            <td>Sistemas de Gestión Empresarial</td>
+                            <td style="text-align: center;">30/11/2026</td>
+                            <td style="text-align: center;">18:30</td>
+                            <td style="text-align: center;">
+                                <span class="badge bg-success">Práctico</span>
+                            </td>
+                            <td style="text-align: center;">2 h</td>
+                            <td style="text-align: center;">4</td>
+                            <td style="text-align: center;">133</td>
+                        </tr>
+                    </tbody>
+                </table>
             </div>
         </div>
-    </nav>
-
-    <div class="container mt-4">
-        <h1>Listado de Portátiles</h1>
-        
-        <div class="btn-group mb-3" role="group">
-            <a th:href="@{/portatiles}" class="btn btn-outline-primary">Todos</a>
-            <a th:href="@{/portatiles?estado=DISPONIBLE}" class="btn btn-outline-success">Disponibles</a>
-            <a th:href="@{/portatiles?estado=PRESTADO}" class="btn btn-outline-info">Prestados</a>
-            <a th:href="@{/portatiles?estado=REPARACION}" class="btn btn-outline-warning">En reparación</a>
-            <a th:href="@{/portatiles?estado=BAJA}" class="btn btn-outline-secondary">De baja</a>
-        </div>
-
-        <p class="text-muted">Resultados: <strong th:text="${#lists.size(portatiles)}"></strong></p>
-
-        <table class="table table-striped table-hover">
-            <thead class="table-dark">
-                <tr>
-                    <th>Código</th>
-                    <th>Marca</th>
-                    <th>Modelo</th>
-                    <th>RAM (GB)</th>
-                    <th>Estado</th>
-                    <th>Profesor</th>
-                </tr>
-            </thead>
-            <tbody>
-                <tr th:each="port : ${portatiles}">
-                    <td th:text="${port.codigo}"></td>
-                    <td th:text="${port.marca}"></td>
-                    <td th:text="${port.modelo}"></td>
-                    <td th:text="${port.ram}"></td>
-                    <td>
-                        <span class="badge" 
-                              th:classappend="'badge-' + ${port.estado.name().toLowerCase()}"
-                              th:text="${port.estado.descripcion}"></span>
-                    </td>
-                    <td>
-                        <span th:if="${port.profesorId != null}" 
-                              th:text="${profesoresPorId.get(port.profesorId)}"></span>
-                        <span th:unless="${port.profesorId != null}" class="text-muted">Sin asignar</span>
-                    </td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
+    </th:block>    
 </body>
 </html>
 ```
 
+Ahora hay que terminar de hacer las adaptaciones de Thymeleaf dentro de la etiqueta `<tbody>`.
+
+- A la etiqueta `<tr>` se le añade `  th:each="modulo : ${modulos}"` al final.
+- A la etiqueta `<td>SGE</td>` se le añade ` th:text="${modulo.nombreCorto}"` al final.
+- A la etiqueta `<td style="text-align: center;">30/11/2026</td>` se le añade ` th:text="${#temporals.format(modulo.fechaExamen, 'dd/MM/yyyy')}"` al final.
+- A la etiqueta `<td style="text-align: center;">18:30</td>` se le añade ` th:text="${#temporals.format(modulo.horaExamen, 'HH:mm')}"` al final.
+- La etiqueta `<span class="badge bg-success">Práctico</span>` se cambia por 
+  ```html
+    <span class="badge" th:classappend="${modulo.tipoExamen.name() == 'Teórico' ? 'bg-primary' 
+                                            : (modulo.tipoExamen.name() == 'Práctico' ? 'bg-success' 
+                                                : 'bg-warning text-dark')}"
+        th:text="${modulo.tipoExamen.descripcion}">Tipo Examen
+    </span>
+  ```
+- A la etiqueta `<td style="text-align: center;">2 h</td>` se le añade ` th:text="${modulo.duracionExamen + ' h'}"` al final.
+- A la etiqueta `<td style="text-align: center;">4</td>` se le añade ` th:text="${modulo.horasSemanales}"` al final.
+- A la etiqueta `<td style="text-align: center;">133</td>` se le añade ` th:text="${modulo.horasTotales}"` al final.
+
+Después de los cambios anteriores, nos quedará la plantilla completada.
+
+```html
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title>Módulos — Exámenes</title>
+</head>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <section class="dashboard-intro mb-2 d-flex align-items-center justify-content-between flex-wrap gap-2">
+            <h2 class="mb-0">Listado de Módulos</h2>
+        </section>
+        <div class="card border-0 p-2">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="width: 11%;">Nombre</th>
+                            <th style="width: 27%;">Nombre Completo</th>
+                            <th style="text-align: center; width: 11%;">Fecha Examen</th>
+                            <th style="text-align: center; width: 10%;">Hora Examen</th>
+                            <th style="text-align: center; width: 11%;">Tipo Examen</th>
+                            <th style="text-align: center; width: 10%;">Tiempo Examen</th>
+                            <th style="text-align: center; width: 10%;">Horas Sem.</th>
+                            <th style="text-align: center; width: 10%;">Horas Tot.</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="modulo : ${modulos}">
+                            <td th:text="${modulo.nombreCorto}">SGE</td>
+                            <td th:text="${modulo.nombre}">Sistemas de Gestión Empresarial</td>
+                            <td style="text-align: center;" th:text="${#temporals.format(modulo.fechaExamen, 'dd/MM/yyyy')}">30/11/2026</td>
+                            <td style="text-align: center;" th:text="${#temporals.format(modulo.horaExamen, 'HH:mm')}">18:30</td>
+                            <td style="text-align: center;">
+                                <span class="badge" th:classappend="${modulo.tipoExamen.name() == 'Teórico' ? 'bg-primary' 
+                                                                        : (modulo.tipoExamen.name() == 'Práctico' ? 'bg-success' 
+                                                                            : 'bg-warning text-dark')}"
+                                    th:text="${modulo.tipoExamen.descripcion}">Tipo Examen
+                                </span>
+                            </td>
+                            <td style="text-align: center;" th:text="${modulo.duracionExamen + ' h'}">2 h</td>
+                            <td style="text-align: center;" th:text="${modulo.horasSemanales}">4</td>
+                            <td style="text-align: center;" th:text="${modulo.horasTotales}">133</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </th:block>
+</body>
+</html>
+```
+
+## 7. Ejecución del ModulosController
+
+Probamos a ejecutar para ver si desde `Inicio` se puede mostrar la información del módulo seleccionado, y desde el menú se muestra el listado de módulos, de forma gráfica desde el icono lateral de `Spring Boot Dashboard`, o desde el terminal.
+
+```bash
+mvn spring-boot:run
+```
