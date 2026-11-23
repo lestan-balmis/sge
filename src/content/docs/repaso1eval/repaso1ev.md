@@ -730,8 +730,316 @@ Después de los cambios anteriores, nos quedará la plantilla completada.
 
 ## 7. Ejecución del ModulosController
 
-Probamos a ejecutar para ver si desde `Inicio` se puede mostrar la información del módulo seleccionado, y desde el menú se muestra el listado de módulos, de forma gráfica desde el icono lateral de `Spring Boot Dashboard`, o desde el terminal.
+Probamos a ejecutar para ver si desde el menú `Inicio` se puede mostrar la información del módulo seleccionado, y desde el menú se muestra el listado de módulos, de forma gráfica desde el icono lateral de `Spring Boot Dashboard`, o desde el terminal.
 
 ```bash
 mvn spring-boot:run
 ```
+
+## 8. Controladores que faltan
+
+### CalendarioController
+
+Creamos en la carpeta `controller` el controlador `CalendarioController.java`, que mostrará el listado del calendario de exámenes. 
+
+```java
+package com.iesdoctorbalmis.spring.controller;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import com.iesdoctorbalmis.spring.repository.CalendarioRepository;
+
+@Controller
+@RequestMapping("/calendario")
+public class CalendarioController {
+
+    private final CalendarioRepository calendarioRepository;
+
+    public CalendarioController(CalendarioRepository calendarioRepository) {
+        this.calendarioRepository = calendarioRepository;
+    }
+
+    @GetMapping
+    public String lista(Model model) {
+        model.addAttribute("franjas", calendarioRepository.findAll());
+        return "calendario/lista";
+    }
+}
+```
+
+### ProfesoresController
+
+Creamos en la carpeta `controller` el controlador `ProfesoresController.java`, que mostrará el listado de profesores. 
+
+```java
+package com.iesdoctorbalmis.spring.controller;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.RequestMapping;
+import com.iesdoctorbalmis.spring.repository.ProfesoresRepository;
+
+@Controller
+@RequestMapping("/profesores")
+public class ProfesoresController {
+
+    private final ProfesoresRepository profesoresRepository;
+
+    public ProfesoresController(ProfesoresRepository profesoresRepository) {
+        this.profesoresRepository = profesoresRepository;
+    }
+
+    @GetMapping
+    public String lista(Model model) {
+        model.addAttribute("profesores", profesoresRepository.findAll());
+        return "profesores/lista";
+    }
+}
+```
+
+## 9. Plantillas html que faltan
+
+### Desde el menú: calendario/lista.html
+
+En `templates/calendario` creamos el fichero `lista.html` copiando el fichero `calendario/lista.html` de la carpeta `static`, y realizamos los siguientes cambios.
+
+- Sustituimos la primera línea de `<html lang="es">` por :
+  ```html  
+    <!DOCTYPE html>
+    <html lang="es" xmlns:th="http://www.thymeleaf.org"
+          th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+  ```
+- En la etiqueta `<head>` solo dejamos `<title>>Calendario — Exámenes</title>`, borrando el resto.
+- En la etiqueta `<body>` la primera línea tiene que ser : `<th:block th:fragment="main-content">`, borrando lo que haya debajo hasta la etiqueta `<main>` incluida, mientras que desde la etiqueta ` <section>` se mantiene como está.
+- Por el final, sustituimos las etiquetas `</main><footer><script>` por `</th:block>`.
+
+```html
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title>Calendario — Exámenes</title>
+</head>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <section class="dashboard-intro mb-2">
+            <h2 class="mb-2">Calendario de Exámenes</h2>
+        </section>
+        <div class="card border-0 p-2">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="text-align: center; width: 10%;">Hora inicio</th>
+                            <th style="text-align: center; width: 10%;">Hora final</th>
+                            <th style="text-align: center; width: 20%;">24/11/2026</th>
+                            <th style="text-align: center; width: 20%;">26/11/2026</th>
+                            <th style="text-align: center; width: 20%;">30/11/2026</th>
+                            <th style="text-align: center; width: 20%;">02/12/2026</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td style="text-align: center;">14:00</td>
+                            <td style="text-align: center;">15:00</td>
+                            <td style="text-align: center;">SOSTENIBILIDAD</td>
+                            <td style="text-align: center;"></td>
+                            <td style="text-align: center;"></td>
+                            <td style="text-align: center;">DIGITALIZACIÓN</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </th:block>    
+</body>
+</html>
+```
+
+Ahora hay que terminar de hacer las adaptaciones de Thymeleaf dentro de la etiqueta `<tbody>`.
+
+- A la etiqueta `<tr>` se le añade ` th:each="franja : ${franjas}"` al final.
+- A la etiqueta `<td style="text-align: center;">14:00</td>` se le añade ` th:text="${#temporals.format(franja.horaInicio, 'HH:mm')}"` al final.
+- A la etiqueta `<td style="text-align: center;">15:00</td>` se le añade ` th:text="${#temporals.format(franja.horaFin, 'HH:mm')}"` al final.
+- A la etiqueta `<td style="text-align: center;">SOSTENIBILIDAD</td>` se le añade ` th:text="${franja.dia1}"` al final.
+- A la etiqueta `<td style="text-align: center;"></td>` se le añade ` th:text="${franja.dia2}"` al final.
+- A la etiqueta `<td style="text-align: center;"></td>` se le añade ` th:text="${franja.dia3}"` al final.
+- A la etiqueta `<td style="text-align: center;">DIGITALIZACIÓN</td>` se le añade ` th:text="${franja.dia4}"` al final.
+
+Después de los cambios anteriores, nos quedará la plantilla completada.
+
+```html
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title>Calendario — Exámenes</title>
+</head>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <section class="dashboard-intro mb-2">
+            <h2 class="mb-2">Calendario de Exámenes</h2>
+        </section>
+        <div class="card border-0 p-2">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th style="text-align: center; width: 10%;">Hora inicio</th>
+                            <th style="text-align: center; width: 10%;">Hora final</th>
+                            <th style="text-align: center; width: 20%;">24/11/2026</th>
+                            <th style="text-align: center; width: 20%;">26/11/2026</th>
+                            <th style="text-align: center; width: 20%;">30/11/2026</th>
+                            <th style="text-align: center; width: 20%;">02/12/2026</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="franja : ${franjas}">
+                            <td style="text-align: center;" th:text="${#temporals.format(franja.horaInicio, 'HH:mm')}">14:00</td>
+                            <td style="text-align: center;" th:text="${#temporals.format(franja.horaFin, 'HH:mm')}">15:00</td>
+                            <td style="text-align: center;" th:text="${franja.dia1}">SOSTENIBILIDAD</td>
+                            <td style="text-align: center;" th:text="${franja.dia2}"></td>
+                            <td style="text-align: center;" th:text="${franja.dia3}"></td>
+                            <td style="text-align: center;" th:text="${franja.dia4}">DIGITALIZACIÓN</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </th:block>    
+</body>
+</html>
+```
+
+### Desde el menú: profesores/lista.html
+
+En `templates/modprofesoresulos` creamos el fichero `lista.html` copiando el fichero `profesores/lista.html` de la carpeta `static`, y realizamos los siguientes cambios.
+
+- Sustituimos la primera línea de `<html lang="es">` por :
+  ```html  
+    <!DOCTYPE html>
+    <html lang="es" xmlns:th="http://www.thymeleaf.org"
+          th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+  ```
+- En la etiqueta `<head>` solo dejamos `<title>Profesores — Exámenes</title>`, borrando el resto.
+- En la etiqueta `<body>` la primera línea tiene que ser : `<th:block th:fragment="main-content">`, borrando lo que haya debajo hasta la etiqueta `<main>` incluida, mientras que desde la etiqueta ` <section>` se mantiene como está.
+- Por el final, sustituimos las etiquetas `</main><footer><script>` por `</th:block>`.
+
+```html
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title>Profesores — Exámenes</title>
+</head>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <section class="dashboard-intro mb-2">
+            <h2 class="mb-2">Profesorado</h2>
+        </section>
+        <div class="card border-0 p-2">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th>Apellidos</th>
+                            <th>Email</th>
+                            <th>Módulos</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr>
+                            <td>Luis</td>
+                            <td>Estañ Herrero</td>
+                            <td>
+                                <a href="mailto:lestan@iesdoctorbalmis.es">lestan@iesdoctorbalmis.es</a>
+                            </td>
+                            <td>SGE - PRY2</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </th:block>    
+</body>
+</html>
+```
+
+Ahora hay que terminar de hacer las adaptaciones de Thymeleaf dentro de la etiqueta `<tbody>`.
+
+- A la etiqueta `<tr>` se le añade `  th:each="profesor : ${profesores}"` al final.
+- A la etiqueta `<td>Luis</td>` se le añade ` th:text="${profesor.nombre}"` al final.
+- A la etiqueta `<td>Estañ Herrero</td>` se le añade ` th:text="${profesor.apellidos}"` al final.
+- Sustituimos la línea: `<a href="mailto:lestan@iesdoctorbalmis.es">lestan@iesdoctorbalmis.es</a>` por: 
+  `<a th:href="${'mailto:' + profesor.email}" th:text="${profesor.email}">lestan@iesdoctorbalmis.es</a>`
+- A la etiqueta `<td>SGE - PRY2</td>` se le añade ` th:text="${profesor.modulos}"` al final.
+
+Después de los cambios anteriores, nos quedará la plantilla completada.
+
+```html
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title>Profesores — Exámenes</title>
+</head>
+<body class="exam-body">
+    <th:block th:fragment="main-content">
+        <section class="dashboard-intro mb-2">
+            <h2 class="mb-2">Profesorado</h2>
+        </section>
+        <div class="card border-0 p-2">
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Nombre</th>
+                            <th>Apellidos</th>
+                            <th>Email</th>
+                            <th>Módulos</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        <tr th:each="profesor : ${profesores}">
+                            <td th:text="${profesor.nombre}">Luis</td>
+                            <td th:text="${profesor.apellidos}">Estañ</td>
+                            <td>
+                                <a th:href="${'mailto:' + profesor.email}" th:text="${profesor.email}">lestan@iesdoctorbalmis.es</a>
+                            </td>
+                            <td th:text="${profesor.modulos}">SGE - PRY2</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </th:block>    
+</body>
+</html>
+```
+
+## 10. Ejecución del CalendarioController y ProfesoresController
+
+Probamos a ejecutar para ver si desde el menú se muestra el listado del calendario y el listado de profesores, de forma gráfica desde el icono lateral de `Spring Boot Dashboard`, o desde el terminal.
+
+```bash
+mvn spring-boot:run
+```
+
+## 11. ModulosRestController y ProfesoresRestController
+
+Dentro de la carpeta `controller` creamos la carpeta `rest`.
+Dentro de la carpeta `rest` creamos los ficheros `ModulosRestController.java` y `ProfesoresRestController.java`, para poder probar después los siguientes recursos:
+- localhost:9000/api/modulos
+- localhost:9000/api/módulos/1
+- localhost:9000/api/módulos/999
+- localhost:9000/api/profesores
+
+## 12. Entrega
+
+Al finalizar el proyecto se tendrá que hacer lo siguiente:
+- Doble clic en **clean-unlock.cmd**, para quitar archivos no necesarios y ocupar menos espacio.
+- Comprimir y entregar por **Aules**.
