@@ -1038,6 +1038,75 @@ Dentro de la carpeta `rest` creamos los ficheros `ModulosRestController.java` y 
 - localhost:9000/api/módulos/999
 - localhost:9000/api/profesores
 
+### ModulosRestController
+
+```java
+package com.iesdoctorbalmis.spring.controller.rest;
+
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import com.iesdoctorbalmis.spring.entity.Modulos;
+import com.iesdoctorbalmis.spring.repository.ModulosRepository;
+import java.util.List;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+
+@RestController
+@RequestMapping("/api/modulos")
+public class ModulosRestController {
+    
+    private final ModulosRepository modulosRepository;
+
+    public ModulosRestController(ModulosRepository modulosRepository) {
+        this.modulosRepository = modulosRepository;
+    }
+
+    @GetMapping
+    public List<Modulos> listar() {
+        return modulosRepository.findAll();
+    }
+    
+    @GetMapping("/{id}")
+    public ResponseEntity<Modulos> buscarPorId(@PathVariable Long id) {
+        return modulosRepository.findById(id)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
+    }
+    
+}
+```
+
+### ProfesoresRestController
+
+```java
+package com.iesdoctorbalmis.spring.controller.rest;
+
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+import com.iesdoctorbalmis.spring.entity.Profesores;
+import com.iesdoctorbalmis.spring.repository.ProfesoresRepository;
+import java.util.List;
+import org.springframework.web.bind.annotation.GetMapping;
+
+@RestController
+@RequestMapping("/api/profesores")
+public class ProfesoresRestController {
+    
+    private final ProfesoresRepository profesoresRepository;
+    
+    public ProfesoresRestController(ProfesoresRepository profesoresRepository) {
+        this.profesoresRepository = profesoresRepository;
+    }
+
+    @GetMapping
+    public List<Profesores> listar() {
+        return profesoresRepository.findAll();
+    }
+    
+}
+```
+
 ## 12. Entrega
 
 Al finalizar el proyecto se tendrá que hacer lo siguiente:
