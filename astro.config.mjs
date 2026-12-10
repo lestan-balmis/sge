@@ -88,9 +88,10 @@ const ALL_MODULES = {
 		{ label: 'UD4 — Introducción a Spring Boot', slug: 'spring/ud4' },
 		{ label: 'UD5a — Spring MVC y Thymeleaf', slug: 'spring/ud5a' },
 		{ label: 'UD5b — De MVC a REST', slug: 'spring/ud5b' },
-		{ label: 'UD5c — DTOs, validación y arquitectura por capas', slug: 'spring/ud5c' },
-		{ label: 'UD6 — Formularios Web con Thymeleaf', slug: 'spring/ud6' },
-		{ label: 'UD7 — Módulos Avanzados y Dashboard', slug: 'spring/ud7' },
+		{ label: 'UD5c — DTOs y arquitectura por capas', slug: 'spring/ud5c' },
+		{ label: 'UD6a — Formularios MVC y maestros', slug: 'spring/ud6a' },
+		{ label: 'UD6b — Compras y Ventas MVC', slug: 'spring/ud6b' },
+		{ label: 'UD7 — API, identidad y seguridad', slug: 'spring/ud7' },
 		{ label: 'UD8 — Despliegue, IA y Cloud', slug: 'spring/ud8' },
 	],
 	retos: [
@@ -98,11 +99,11 @@ const ALL_MODULES = {
 		{ label: 'Reto 1: El Modelo — UD4', slug: 'retos/reto1' },
 		{ label: 'Reto 2: La Vista — UD5', slug: 'retos/reto2' },
 		{ label: 'Reto 3: La Transición — UD5', slug: 'retos/reto3' },
-		{ label: 'Reto 4: El CRM — UD5/UD6', slug: 'retos/reto4' },
-		{ label: 'Reto 5: Las Ventas — UD6', slug: 'retos/reto5' },
-		{ label: 'Reto 6: La Seguridad — UD6', slug: 'retos/reto6' },
-		{ label: 'Reto 7: Las Compras — UD7', slug: 'retos/reto7' },
-		{ label: 'Reto 8: Dashboard — UD7', slug: 'retos/reto8' },
+		{ label: 'Reto 4: Maestros MVC — UD5/UD6', slug: 'retos/reto4' },
+		{ label: 'Reto 5: Compras y Ventas MVC — UD6', slug: 'retos/reto5' },
+		{ label: 'Reto 6: API REST y Swagger — UD7', slug: 'retos/reto6' },
+		{ label: 'Reto 7: Empleados y Usuarios — UD7', slug: 'retos/reto7' },
+		{ label: 'Reto 8: Seguridad — UD7', slug: 'retos/reto8' },
 		{ label: 'Reto 9: La Nube y la IA — UD8', slug: 'retos/reto9' },
 	],
 	repaso1eval: [
@@ -110,6 +111,22 @@ const ALL_MODULES = {
 		{ label: 'Repaso 2 —  UD5a + Reto 2', slug: 'repaso1eval/repaso5a' },
 		{ label: 'Repaso 3 —  UD5b + Reto 3', slug: 'repaso1eval/repaso5b' },
 		{ label: 'Repaso 4 —  Repaso 1ª Evaluación', slug: 'repaso1eval/repaso1ev' },
+	],
+	mejora: [
+		{ label: 'Propuesta general', slug: 'mejora' },
+		{ label: 'Alcance educativo', slug: 'mejora/alcance' },
+		{ label: 'Arquitectura', slug: 'mejora/arquitectura' },
+		{ label: 'Secuencia didáctica', slug: 'mejora/secuencia' },
+		{ label: 'UD5b — De MVC a REST', slug: 'mejora/ud5b' },
+		{ label: 'UD5c — Servicios, DTO y validación', slug: 'mejora/ud5c' },
+		{ label: 'UD6 — Aplicaciones MVC completas', slug: 'mejora/ud6' },
+		{ label: 'UD7 — API, identidad y seguridad', slug: 'mejora/ud7' },
+		{ label: 'Reto 3: La Transición — UD5', slug: 'mejora/reto3' },
+		{ label: 'Reto 4 — Maestros MVC', slug: 'mejora/reto4' },
+		{ label: 'Reto 5 — Compras y Ventas MVC', slug: 'mejora/reto5' },
+		{ label: 'Reto 6 — API REST y Swagger', slug: 'mejora/reto6' },
+		{ label: 'Reto 7 — Empleados y Usuarios', slug: 'mejora/reto7' },
+		{ label: 'Reto 8 — Seguridad', slug: 'mejora/reto8' },
 	],
 };
 
@@ -254,6 +271,13 @@ export default defineConfig({
 					{
 						label: '1ª Evaluación - Repaso',
 						items: filterVisibleItems(ALL_MODULES.repaso1eval),
+					},
+				] : []),
+				// Propuesta alternativa pendiente de adopción
+				...(filterVisibleItems(ALL_MODULES.mejora).length > 0 ? [
+					{
+						label: 'Mejora — guía del rediseño',
+						items: filterVisibleItems(ALL_MODULES.mejora),
 					},
 				] : []),
 			],

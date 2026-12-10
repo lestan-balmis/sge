@@ -1,511 +1,612 @@
 ﻿---
-title: "Reto 5: Las Ventas"
-description: UD6 — Módulo Ventas con vistas Thymeleaf de Productos y Pedidos, API REST y workflow de estados
+title: "Reto 5: Compras y Ventas MVC"
+description: "Pedidos y órdenes de compra con formularios Thymeleaf, relaciones JPA, estados y control transaccional del stock."
 ---
-
-> **Conceptos teóricos:** Patrones REST avanzados, relaciones JPA OneToMany/ManyToOne, validación en cascada y workflows de estados.
-> Consulta [UD6 — Formularios Web con Thymeleaf](/sge/spring/ud6) para los conceptos de `th:field`, `th:errors`, `@Valid` y `BindingResult` aplicados en la Parte A.
 
 ## Objetivo
 
-Implementar el **Módulo de Ventas** con **doble interfaz**: formularios Thymeleaf navegables para el catálogo de productos y el ciclo de pedidos (Parte A), y una API REST completa con workflow de estados y control de stock (Parte B).
+Completar el ciclo básico de compra y venta del mini ERP exclusivamente desde interfaces MVC. El alumnado creará pedidos y órdenes de compra mediante formularios, consultará sus detalles y ejecutará las acciones que cambian el estado y el inventario.
 
-## Descripción del reto
+**Unidad didáctica:** UD6
 
-Partiendo de `erpbalmis_4`, se añade la gestión completa del catálogo de productos y el ciclo de vida de los pedidos de venta.
-
-- **Parte A:** Se extienden `ProductoController` y se crea `PedidoController` con vistas Thymeleaf CRUD. Se introduce `ProductoFormDTO` (clase `@Data`) como solución al problema de que `ProductoRequestDTO` es un Java record inmutable, incompatible con el form-binding de Thymeleaf.
-- **Parte B:** El sistema controla automáticamente el stock al confirmar pedidos y valida que no se puedan confirmar pedidos sin stock suficiente. Se implementan nuevas entidades JPA, servicios con lógica transaccional y una API REST documentada con Swagger.
+> Este reto parte de los maestros terminados en [Reto 4](/sge/retos/reto4). Clientes, Proveedores y Productos ya tienen servicios y DTO; aquí se reutilizan para construir los selectores y resolver relaciones.
 
 ---
 
-## Parte A — Vistas Thymeleaf de Ventas
+## Resultado funcional
 
-### Paso A1 — `ProductoFormDTO`: por qué no podemos usar el record
+```text
+CLIENTE + PRODUCTO → PEDIDO BORRADOR → CONFIRMADO → stock - cantidad
+PROVEEDOR + PRODUCTO → ORDEN PENDIENTE → RECIBIDA → stock + cantidad
+```
 
-`ProductoRequestDTO` es un **Java record** (inmutable, sin setters). Thymeleaf necesita setters para el form-binding con `th:field`, por lo que hay que crear una clase `@Data` específica para el formulario MVC:
+Las acciones comerciales tendrán listados, formularios, detalle y mensajes flash. En esta iteración, tanto el pedido como la orden se crean con **una sola línea fija**. Gestionar varias líneas dinámicas desde JavaScript queda como ampliación posterior.
+
+## Estructura del dominio
+
+### Ventas
+
+```text
+Cliente 1 ─── N Pedido
+Pedido  1 ─── N LineaPedido
+LineaPedido N ─── 1 Producto
+```
 
 ```java
-@Data
-public class ProductoFormDTO {
-
-    @NotBlank(message = "La referencia es obligatoria")
-    @Size(max = 20, message = "La referencia no puede superar 20 caracteres")
-    private String referencia;
-
-    @NotBlank(message = "La descripción es obligatoria")
-    @Size(max = 255)
-    private String descripcion;
-
-    @NotNull(message = "El precio de venta es obligatorio")
-    @DecimalMin(value = "0.01")
-    private BigDecimal precioVenta;
-
-    @NotNull(message = "El precio de coste es obligatorio")
-    @DecimalMin(value = "0.00", inclusive = true)
-    private BigDecimal precioCoste;
-
-    @NotNull(message = "El stock inicial es obligatorio")
-    @Min(value = 0)
-    private Integer stock;
-
-    private Boolean activo;
+public enum EstadoPedido {
+    BORRADOR, CONFIRMADO, ENVIADO
 }
 ```
 
-> **Regla:** Los **Java records** son inmutables → no tienen setters → Thymeleaf no puede hacer form-binding. Solución: clase `@Data` para el formulario, record para la respuesta de la API.
+### Compras
 
-En el controlador se convierte `ProductoFormDTO` → `ProductoRequestDTO` antes de llamar al servicio:
-
-```java
-ProductoRequestDTO dto = new ProductoRequestDTO(
-    form.getReferencia(), form.getDescripcion(),
-    form.getPrecioVenta(), form.getPrecioCoste(),
-    form.getStock(), Boolean.TRUE.equals(form.getActivo()));
-productoService.crear(dto);
+```text
+Proveedor 1 ─── N OrdenCompra
+OrdenCompra 1 ─── N LineaOrdenCompra
+LineaOrdenCompra N ─── 1 Producto
 ```
 
-### Paso A2 — `ProductoController` CRUD MVC
-
-Mismo patrón que el `ClienteController` del Reto 4: 6 endpoints, inyecta `ProductoService`, usa `ProductoFormDTO` como objeto de formulario.
-
 ```java
-@Controller
-@RequestMapping("/productos")
-public class ProductoController {
-
-    private final ProductoService productoService;
-
-    // ── Listado ──────────────────────────────────────────────────────
-    @GetMapping
-    public String lista(Model model) {
-        model.addAttribute("productos", productoService.listarTodos());
-        return "productos/lista";
-    }
-
-    // ── Alta ─────────────────────────────────────────────────────────
-    @GetMapping("/nuevo")
-    public String formularioNuevo(Model model) {
-        ProductoFormDTO form = new ProductoFormDTO();
-        form.setActivo(true);   // activo por defecto
-        model.addAttribute("productoForm", form);
-        model.addAttribute("modoEdicion", false);
-        return "productos/formulario";
-    }
-
-    @PostMapping("/nuevo")
-    public String guardarNuevo(
-            @Valid @ModelAttribute("productoForm") ProductoFormDTO form,
-            BindingResult br, Model model, RedirectAttributes ra) {
-        if (br.hasErrors()) {
-            model.addAttribute("modoEdicion", false);
-            return "productos/formulario";
-        }
-        ProductoRequestDTO dto = new ProductoRequestDTO(/* ... */);
-        productoService.crear(dto);
-        ra.addFlashAttribute("mensajeExito", "Producto '" + form.getReferencia() + "' creado.");
-        return "redirect:/productos";
-    }
-
-    // ── Edición / Baja ────────────────────────────────────────────────
-    // (mismo patrón: GET carga datos, POST guarda/elimina)
+public enum EstadoOrdenCompra {
+    PENDIENTE, RECIBIDA
 }
 ```
 
-### Paso A3 — Templates de Producto
-
-**`productos/formulario.html`** — reutilizable para alta y edición, con `th:field` y `th:errors`:
-
-```html
-<form th:action="${modoEdicion} ? @{/productos/{id}/editar(id=${productoId})} : @{/productos/nuevo}"
-      th:object="${productoForm}" method="post" novalidate>
-
-    <input type="text" class="form-control"
-           th:field="*{referencia}"
-           th:classappend="${#fields.hasErrors('referencia')} ? ' is-invalid'" />
-    <div class="invalid-feedback" th:errors="*{referencia}"></div>
-
-    <!-- checkbox activo -->
-    <input type="checkbox" class="form-check-input" th:field="*{activo}" />
-
-    <button type="submit"
-            th:text="${modoEdicion} ? 'Guardar cambios' : 'Crear producto'">Guardar</button>
-</form>
-```
-
-**`productos/lista.html`** — actualizada con botón "+ Nuevo producto" y columna Acciones.
-
-**`productos/eliminar.html`** — confirmación POST (mismo patrón que `clientes/eliminar.html`).
-
-### Paso A4 — `PedidoFormDTO`: formulario simplificado
-
-Crear un pedido completo con líneas dinámicas requeriría JavaScript. Para este reto se usa un formulario simplificado de **1 línea fija** (cliente + producto + cantidad). El pedido se crea en BORRADOR; las líneas adicionales pueden añadirse vía API.
-
-```java
-@Data
-public class PedidoFormDTO {
-
-    @NotNull(message = "Selecciona un cliente")
-    private Long clienteId;
-
-    @NotNull(message = "Selecciona un producto")
-    private Long productoId;
-
-    @NotNull(message = "La cantidad es obligatoria")
-    @Min(value = 1, message = "La cantidad mínima es 1")
-    private Integer cantidad;
-}
-```
-
-En el controlador se convierte a `PedidoRequestDTO` con una lista de una línea:
-
-```java
-LineaPedidoRequestDTO linea = new LineaPedidoRequestDTO(form.getProductoId(), form.getCantidad());
-PedidoRequestDTO dto = new PedidoRequestDTO(form.getClienteId(), List.of(linea));
-PedidoDTO pedido = pedidoService.crear(dto);
-```
-
-### Paso A5 — `PedidoController` MVC
-
-```java
-@Controller
-@RequestMapping("/pedidos")
-public class PedidoController {
-
-    // Inyecta PedidoService, ClienteService, ProductoService
-
-    @GetMapping                     // → lista de todos los pedidos
-    @GetMapping("/{id}")            // → detalle con líneas + botón confirmar
-    @GetMapping("/nuevo")           // → formulario de nuevo pedido
-    @PostMapping("/nuevo")          // → crear pedido en BORRADOR
-    @PostMapping("/{id}/confirmar") // → cambiar estado a CONFIRMADO
-}
-```
-
-El endpoint `confirmar` captura `StockInsuficienteException` y la transforma en un mensaje de error flash:
-
-```java
-@PostMapping("/{id}/confirmar")
-public String confirmar(@PathVariable Long id, RedirectAttributes ra) {
-    try {
-        PedidoDTO pedido = pedidoService.confirmar(id);
-        ra.addFlashAttribute("mensajeExito", "Pedido '" + pedido.numeroPedido() + "' confirmado.");
-    } catch (StockInsuficienteException e) {
-        ra.addFlashAttribute("mensajeError", e.getMessage());
-    }
-    return "redirect:/pedidos/" + id;
-}
-```
-
-### Paso A6 — Templates de Pedido
-
-**`pedidos/lista.html`** — tabla con badge de estado coloreado:
-
-```html
-<span class="badge"
-      th:classappend="${pedido.estado.name() == 'BORRADOR'}    ? 'bg-secondary' :
-                       (${pedido.estado.name() == 'CONFIRMADO'} ? 'bg-success'   :
-                       (${pedido.estado.name() == 'ENVIADO'}    ? 'bg-primary'   : 'bg-dark'))"
-      th:text="${pedido.estado}"></span>
-```
-
-**`pedidos/formulario.html`** — selects de cliente y producto con `th:each`:
-
-```html
-<select th:field="*{clienteId}">
-    <option value="">-- Selecciona un cliente --</option>
-    <option th:each="c : ${clientes}" th:value="${c.id}" th:text="${c.nombre}"></option>
-</select>
-```
-
-**`pedidos/detalle.html`** — tabla de líneas + botón "Confirmar pedido" solo si el estado es BORRADOR:
-
-```html
-<form th:if="${pedido.estado.name() == 'BORRADOR'}"
-      th:action="@{/pedidos/{id}/confirmar(id=${pedido.id})}" method="post">
-    <button type="submit" class="btn btn-success">✓ Confirmar pedido</button>
-</form>
-```
-
-### Estructura de templates nueva (Parte A)
-
-```
-templates/
-  clientes/
-    lista.html        → actualizada: botones Nuevo / Editar / Eliminar
-    formulario.html   → propagada desde Reto 4 (sin cambios)
-    eliminar.html     → propagada desde Reto 4 (sin cambios)
-  productos/
-    lista.html        → actualizada: botones Nuevo / Editar / Eliminar
-    formulario.html   → NUEVA: alta y edición con th:field + th:errors
-    eliminar.html     → NUEVA: confirmación de baja
-  pedidos/
-    lista.html        → NUEVA: tabla con badge de estado coloreado
-    formulario.html   → NUEVA: formulario simplificado (1 línea)
-    detalle.html      → NUEVA: detalle con líneas + botón Confirmar
-```
+La lista de líneas pertenece al agregado del documento. Se configura `cascade = CascadeType.ALL` y `orphanRemoval = true`. El producto no se elimina en cascada.
 
 ---
 
-## Parte B — API REST de Ventas
-
-
-
-### `EstadoPedido` (enum)
-
-Define el workflow del ciclo de venta:
-
-```
-BORRADOR → CONFIRMADO → ENVIADO → FACTURADO
-```
-
-| Estado | Descripción |
-|--------|-------------|
-| `BORRADOR` | Pedido en construcción; no descuenta stock |
-| `CONFIRMADO` | Pedido validado; el stock se decrementa en este momento |
-| `ENVIADO` | Mercancía enviada al cliente |
-| `FACTURADO` | Factura emitida; ciclo cerrado |
+## Paso 1 — Entidades de venta
 
 ### `Pedido`
 
 ```java
-@Entity @Table(name = "pedidos")
+@Entity
+@Table(name = "pedidos")
+@Data
 public class Pedido {
-    Long id;
-    String numeroPedido;         // Generado: PED-YYYYMMDD-NNN
-    LocalDate fecha;
-    EstadoPedido estado;         // @Enumerated(STRING)
-    Cliente cliente;             // @ManyToOne
-    List<LineaPedido> lineas;    // @OneToMany cascade=ALL orphanRemoval=true
-    BigDecimal total;
-    LocalDate fechaConfirmacion;
-    LocalDate fechaModificacion;
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true, length = 30)
+    private String numeroPedido;
+
+    @Column(nullable = false)
+    private LocalDate fecha;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private EstadoPedido estado;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "cliente_id", nullable = false)
+    private Cliente cliente;
+
+    @OneToMany(mappedBy = "pedido", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<LineaPedido> lineas = new ArrayList<>();
+
+    @Column(length = 500)
+    private String observaciones;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal total = BigDecimal.ZERO;
+
+    private LocalDate fechaConfirmacion;
+
+    public void agregarLinea(LineaPedido linea) {
+        lineas.add(linea);
+        linea.setPedido(this);
+    }
 }
 ```
 
 ### `LineaPedido`
 
 ```java
-@Entity @Table(name = "lineas_pedido")
+@Entity
+@Table(name = "lineas_pedido")
+@Data
 public class LineaPedido {
-    Long id;
-    Pedido pedido;              // @ManyToOne
-    Producto producto;          // @ManyToOne
-    Integer cantidad;
-    BigDecimal precioUnitario;  // Snapshot del precio al crear la línea
-    BigDecimal subtotal;        // cantidad × precioUnitario
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "pedido_id", nullable = false)
+    private Pedido pedido;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "producto_id", nullable = false)
+    private Producto producto;
+
+    @Column(nullable = false)
+    private Integer cantidad;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal precioUnitario;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal subtotal;
 }
 ```
 
-> El `precioUnitario` es un **snapshot**: aunque el precio del producto cambie en el futuro, el histórico de pedidos no se ve afectado.
+El precio se copia desde el producto al crear la línea. Así, cambiar el catálogo posteriormente no altera pedidos históricos.
 
-## DTOs nuevos
+## Paso 2 — Entidades de compra
 
-| DTO | Tipo | Uso |
-|-----|------|-----|
-| `ProductoFormDTO` | clase `@Data` | **Form-binding MVC** (Parte A) — mutable, con setters |
-| `PedidoFormDTO` | clase `@Data` | **Form-binding MVC** (Parte A) — formulario simplificado 1 línea |
-| `ProductoDTO` | record | Respuesta de la API de productos |
-| `ProductoRequestDTO` | record | Creación / actualización de producto (API REST) |
-| `LineaPedidoDTO` | record | Línea de pedido en la respuesta |
-| `PedidoDTO` | record | Respuesta completa del pedido con sus líneas |
-| `LineaPedidoRequestDTO` | record | Línea en la petición de creación (API REST) |
-| `PedidoRequestDTO` | record | Petición de creación de pedido (API REST) |
-
-> Los **records** se usan para la API REST (inmutables, perfectos para respuestas/peticiones JSON). Las **clases `@Data`** se usan para los formularios MVC (mutables, necesitan setters para el form-binding).
-
-
-## Excepciones nuevas
-
-| Excepción | HTTP | Cuándo |
-|-----------|------|--------|
-| `StockInsuficienteException` | 422 | Al confirmar si falta stock |
-| `TransicionEstadoInvalidaException` | 409 | Transición de estado no permitida |
-
-## Servicios
-
-### `ProductoService`
-
-CRUD completo con método `ajustarStock(id, delta)` para sumar o restar stock.
+`OrdenCompra` repite el patrón con `numeroOrden`, `Proveedor`, `fecha`, `EstadoOrdenCompra`, líneas, observaciones, total y `fechaRecepcion`:
 
 ```java
-listarTodos()                        // GET todos
-listarActivos()                      // GET solo activos
-buscarPorId(Long id)                 // GET por id
-crear(ProductoRequestDTO)            // POST
-actualizar(Long, ProductoRequestDTO) // PUT
-ajustarStock(Long, int delta)        // PATCH /stock
-eliminar(Long)                       // DELETE
+@Entity
+@Table(name = "ordenes_compra")
+@Data
+public class OrdenCompra {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @Column(nullable = false, unique = true, length = 30)
+    private String numeroOrden;
+
+    @Column(nullable = false)
+    private LocalDate fecha;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private EstadoOrdenCompra estado;
+
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "proveedor_id", nullable = false)
+    private Proveedor proveedor;
+
+    @OneToMany(mappedBy = "ordenCompra", cascade = CascadeType.ALL,
+               orphanRemoval = true)
+    private List<LineaOrdenCompra> lineas = new ArrayList<>();
+
+    @Column(length = 500)
+    private String observaciones;
+
+    @Column(nullable = false, precision = 12, scale = 2)
+    private BigDecimal total = BigDecimal.ZERO;
+
+    private LocalDate fechaRecepcion;
+
+    public void agregarLinea(LineaOrdenCompra linea) {
+        lineas.add(linea);
+        linea.setOrdenCompra(this);
+    }
+}
 ```
 
-### `PedidoService`
+Cada `LineaOrdenCompra` conserva `cantidad`, `precioUnitario` acordado y `subtotal`, y mantiene asociaciones `ManyToOne` con la orden y el producto.
 
-Controla todo el ciclo de vida del pedido.
+## Paso 3 — Repositorios y consultas con líneas
+
+Se necesitan `PedidoRepository`, `LineaPedidoRepository`, `OrdenCompraRepository` y `LineaOrdenCompraRepository`.
 
 ```java
-listarTodos()                              // GET todos
-listarPorEstado(EstadoPedido)              // GET filtrado
-buscarPorId(Long)                          // GET por id
-estadisticas()                             // Map<EstadoPedido, Long>
-crear(PedidoRequestDTO)                    // POST — crea en BORRADOR
-confirmar(Long)                            // PATCH /confirmar — descuenta stock
-actualizarEstado(Long, EstadoPedido)       // PATCH /estado
-eliminar(Long)                             // DELETE — solo si BORRADOR
-```
-
-**Lógica de `confirmar`:**
-
-1. Valida que el pedido está en `BORRADOR`
-2. Recorre todas las líneas y comprueba stock sin modificar nada (si alguno falla, lanza `StockInsuficienteException`)
-3. Si todo es válido, descuenta el stock de cada producto
-4. Cambia el estado a `CONFIRMADO` y registra `fechaConfirmacion`
-
-## API REST
-
-### Productos — `GET /api/productos`
-
-| Método | Endpoint | Descripción |
-|--------|----------|-------------|
-| GET | `/api/productos` | Lista todos (`?soloActivos=true` para filtrar) |
-| GET | `/api/productos/{id}` | Obtener por id |
-| POST | `/api/productos` | Crear producto (201) |
-| PUT | `/api/productos/{id}` | Actualizar completo |
-| PATCH | `/api/productos/{id}/stock` | Ajustar stock con `{"delta": N}` |
-| DELETE | `/api/productos/{id}` | Eliminar (204) |
-
-### Pedidos — `GET /api/pedidos`
-
-| Método | Endpoint | Descripción |
-|--------|----------|-------------|
-| GET | `/api/pedidos` | Lista todos (`?estado=BORRADOR` para filtrar) |
-| GET | `/api/pedidos/estadisticas` | Recuento por estado |
-| GET | `/api/pedidos/{id}` | Obtener pedido completo con líneas |
-| POST | `/api/pedidos` | Crear pedido en BORRADOR (201) |
-| PATCH | `/api/pedidos/{id}/confirmar` | Confirmar y descontar stock |
-| PATCH | `/api/pedidos/{id}/estado` | Avanzar estado `{"estado": "ENVIADO"}` |
-| DELETE | `/api/pedidos/{id}` | Eliminar (solo si BORRADOR, 204) |
-
-## Ejemplo: crear un pedido
-
-**POST `/api/pedidos`**
-
-```json
-{
-  "clienteId": 1,
-  "lineas": [
-    { "productoId": 1, "cantidad": 2 },
-    { "productoId": 3, "cantidad": 5 }
-  ]
+public interface PedidoRepository extends JpaRepository<Pedido, Long> {
+    @EntityGraph(attributePaths = {"cliente", "lineas", "lineas.producto"})
+    @Query("select p from Pedido p where p.id = :id")
+    Optional<Pedido> buscarCompletoPorId(@Param("id") Long id);
 }
 ```
 
-**Respuesta 201:**
+Para el listado conviene cargar solo los datos que se muestran. Para el detalle sí se cargan las líneas y productos. La misma estrategia se aplica a `OrdenCompra` usando `proveedor`.
 
-```json
-{
-  "id": 3,
-  "numeroPedido": "PED-20250601-003",
-  "fecha": "2025-06-01",
-  "estado": "BORRADOR",
-  "clienteId": 1,
-  "clienteNombre": "Acme Corporation",
-  "lineas": [
-    { "productoReferencia": "PROD001", "cantidad": 2, "precioUnitario": 29.99, "subtotal": 59.98 },
-    { "productoReferencia": "PROD003", "cantidad": 5, "precioUnitario": 9.99,  "subtotal": 49.95 }
-  ],
-  "total": 109.93,
-  "fechaConfirmacion": null
+## Paso 4 — DTO para formularios
+
+Los formularios trabajan con identificadores y no con entidades completas.
+
+```java
+@Data
+public class PedidoFormDTO {
+    @NotNull(message = "Selecciona un cliente")
+    private Long clienteId;
+
+    private LocalDate fecha;
+
+    @NotNull(message = "Selecciona un producto")
+    private Long productoId;
+
+    @NotNull(message = "Indica la cantidad")
+    @Min(value = 1, message = "La cantidad mínima es 1")
+    private Integer cantidad;
+
+    @Size(max = 500)
+    private String observaciones;
 }
 ```
 
-## Error 422 — Stock insuficiente
+```java
+@Data
+public class OrdenCompraFormDTO {
+    @NotNull(message = "Selecciona un proveedor")
+    private Long proveedorId;
 
-Si al confirmar no hay stock:
+    private LocalDate fecha;
 
-```json
-{
-  "status": 422,
-  "error": "Stock insuficiente",
-  "mensaje": "Stock insuficiente para 'PROD001': disponible 3, solicitado 10",
-  "productoReferencia": "PROD001",
-  "stockDisponible": 3,
-  "solicitado": 10
+    @NotNull(message = "Selecciona un producto")
+    private Long productoId;
+
+    @NotNull @Min(1)
+    private Integer cantidad;
+
+    @NotNull @DecimalMin(value = "0.00", inclusive = true)
+    private BigDecimal precioUnitario;
+
+    @Size(max = 500)
+    private String observaciones;
 }
 ```
 
-## Swagger UI
+Los DTO de lectura deben incluir solo lo necesario para la vista:
 
-Con la aplicación arrancada (puerto 9000):
+```java
+public record PedidoDTO(Long id, String numeroPedido, LocalDate fecha,
+                        EstadoPedido estado, Long clienteId, String clienteNombre,
+                        List<LineaPedidoDTO> lineas, BigDecimal total,
+                        String observaciones, LocalDate fechaConfirmacion) {}
 
-```
-http://localhost:9000/swagger-ui.html
-```
-
-Verás los grupos **Productos** y **Pedidos** con todos los endpoints documentados.
-
-## Comparativa con Axelor
-
-| Spring Boot (Reto 5) | Axelor ERP |
-|----------------------|------------|
-| `Pedido` + `LineaPedido` | Pedido de venta + Líneas |
-| Workflow BORRADOR→CONFIRMADO→ENVIADO→FACTURADO | Borrador→Confirmado→Entregado→Facturado |
-| `PedidoService.confirmar()` descuenta stock | Axelor gestiona el stock en Inventario |
-| `GET /api/pedidos/estadisticas` | Panel de ventas / informes |
-| `StockInsuficienteException` (422) | Alerta de stock en Axelor |
-
-## Estructura del proyecto
-
-```
-erpbalmis_5/
-├── src/main/java/com/iesdoctorbalmis/spring/
-│   ├── controller/
-│   │   ├── rest/
-│   │   │   ├── ProductoRestController.java   ← CRUD completo
-│   │   │   └── PedidoRestController.java     ← nuevo
-│   │   ├── ClienteController.java            ← propagado de Reto 4 (CRUD con formularios)
-│   │   ├── ProductoController.java           ← ACTUALIZADO: CRUD MVC con formularios
-│   │   ├── PedidoController.java             ← NUEVO: lista, detalle, nuevo, confirmar
-│   │   ├── EmpleadoController.java
-│   │   └── HomeController.java               ← actualizado: añadido totalPedidos
-│   ├── dto/
-│   │   ├── ProductoFormDTO.java              ← NUEVO: @Data para form-binding MVC
-│   │   ├── PedidoFormDTO.java                ← NUEVO: @Data simplificado (1 línea)
-│   │   ├── ProductoDTO.java                  ← record (respuesta API)
-│   │   ├── ProductoRequestDTO.java           ← record (petición API)
-│   │   ├── PedidoDTO.java                    ← record (respuesta API)
-│   │   ├── LineaPedidoDTO.java               ← record (respuesta API)
-│   │   ├── PedidoRequestDTO.java             ← record (petición API)
-│   │   └── LineaPedidoRequestDTO.java        ← record (petición API)
-│   ├── entity/
-│   │   ├── EstadoPedido.java                 ← enum nuevo
-│   │   ├── Pedido.java                       ← entidad nueva
-│   │   ├── LineaPedido.java                  ← entidad nueva
-│   │   ├── Producto.java
-│   │   └── Cliente.java
-│   ├── exception/
-│   │   ├── StockInsuficienteException.java         ← nueva (422)
-│   │   ├── TransicionEstadoInvalidaException.java  ← nueva (409)
-│   │   └── GlobalExceptionHandler.java             ← actualizado (+422, +409)
-│   ├── repository/
-│   │   ├── PedidoRepository.java              ← nuevo
-│   │   └── LineaPedidoRepository.java         ← nuevo
-│   └── service/
-│       ├── ProductoService.java               ← nuevo
-│       └── PedidoService.java                 ← nuevo
-└── src/main/resources/templates/
-    ├── clientes/
-    │   ├── lista.html       ← actualizada: botones Nuevo/Editar/Eliminar
-    │   ├── formulario.html  ← propagada de Reto 4
-    │   └── eliminar.html    ← propagada de Reto 4
-    ├── productos/
-    │   ├── lista.html       ← actualizada: botones Nuevo/Editar/Eliminar
-    │   ├── formulario.html  ← NUEVA
-    │   └── eliminar.html    ← NUEVA
-    ├── pedidos/
-    │   ├── lista.html       ← NUEVA: con badges de estado
-    │   ├── formulario.html  ← NUEVA: formulario simplificado
-    │   └── detalle.html     ← NUEVA: líneas + botón Confirmar
-    └── fragments/
-        └── layout.html      ← actualizado: añadido enlace Pedidos en navbar
+public record LineaPedidoDTO(Long productoId, String referencia,
+                             String descripcion, Integer cantidad,
+                             BigDecimal precioUnitario, BigDecimal subtotal) {}
 ```
 
+Crea `OrdenCompraDTO` y `LineaOrdenCompraDTO` de la misma forma. Los selectores reciben los DTO de lectura de clientes, proveedores y productos; nunca se serializa una entidad JPA completa dentro del modelo.
+
+## Paso 5 — Formularios de creación
+
+### Nuevo pedido
+
+```html
+<form th:action="@{/pedidos/nuevo}" th:object="${pedidoForm}"
+      method="post" novalidate>
+  <div class="mb-3">
+    <label for="clienteId">Cliente</label>
+    <select class="form-select" th:field="*{clienteId}"
+            th:classappend="${#fields.hasErrors('clienteId')} ? ' is-invalid'">
+      <option value="">-- Selecciona un cliente --</option>
+      <option th:each="c : ${clientes}"
+              th:value="${c.id}" th:text="${c.nombre}"></option>
+    </select>
+    <div class="invalid-feedback" th:errors="*{clienteId}"></div>
+  </div>
+
+  <div class="mb-3">
+    <label for="productoId">Producto</label>
+    <select class="form-select" th:field="*{productoId}">
+      <option value="">-- Selecciona un producto --</option>
+      <option th:each="p : ${productos}"
+              th:value="${p.id}"
+              th:text="${p.referencia + ' — ' + p.descripcion + ' (' + p.stock + ' uds.)'}">
+      </option>
+    </select>
+    <div class="text-danger" th:errors="*{productoId}"></div>
+  </div>
+
+  <input type="number" min="1" th:field="*{cantidad}" class="form-control" />
+  <div class="text-danger" th:errors="*{cantidad}"></div>
+
+  <textarea th:field="*{observaciones}" class="form-control"></textarea>
+  <button class="btn btn-primary" type="submit">Crear pedido</button>
+  <a th:href="@{/pedidos}" class="btn btn-outline-secondary">Cancelar</a>
+</form>
+```
+
+### Nueva orden de compra
+
+El formulario de compras debe permitir crear la orden desde el navegador. Incluye los mismos bloques adaptados al proveedor y añade el precio unitario:
+
+```html
+<form th:action="@{/compras/nuevo}" th:object="${ordenForm}" method="post" novalidate>
+  <select class="form-select" th:field="*{proveedorId}">
+    <option value="">-- Selecciona un proveedor --</option>
+    <option th:each="p : ${proveedores}"
+            th:value="${p.id}" th:text="${p.nombre}"></option>
+  </select>
+  <div class="text-danger" th:errors="*{proveedorId}"></div>
+
+  <select class="form-select" th:field="*{productoId}">
+    <option value="">-- Selecciona un producto --</option>
+    <option th:each="p : ${productos}"
+            th:value="${p.id}" th:text="${p.referencia + ' — ' + p.descripcion}"></option>
+  </select>
+  <div class="text-danger" th:errors="*{productoId}"></div>
+
+  <input type="number" min="1" th:field="*{cantidad}" />
+  <input type="number" min="0" step="0.01" th:field="*{precioUnitario}" />
+  <textarea th:field="*{observaciones}"></textarea>
+  <button type="submit" class="btn btn-primary">Crear orden de compra</button>
+</form>
+```
+
+Todos los campos deben tener un mensaje `th:errors`. Al volver tras un error se cargan de nuevo los tres selectores y se mantienen los valores de formulario.
+
+## Paso 6 — Controlador de pedidos
+
+```java
+@Controller
+@RequestMapping("/pedidos")
+public class PedidoController {
+    private final PedidoService pedidoService;
+    private final ClienteService clienteService;
+    private final ProductoService productoService;
+
+    @GetMapping
+    public String lista(Model model) {
+        model.addAttribute("pedidos", pedidoService.listarTodos());
+        return "pedidos/lista";
+    }
+
+    @GetMapping("/nuevo")
+    public String nuevo(Model model) {
+        PedidoFormDTO form = new PedidoFormDTO();
+        form.setFecha(LocalDate.now());
+        model.addAttribute("pedidoForm", form);
+        cargarSelectores(model);
+        return "pedidos/formulario";
+    }
+
+    @PostMapping("/nuevo")
+    public String crear(@Valid @ModelAttribute("pedidoForm") PedidoFormDTO form,
+                        BindingResult br, Model model, RedirectAttributes ra) {
+        if (br.hasErrors()) {
+            cargarSelectores(model);
+            return "pedidos/formulario";
+        }
+        PedidoDTO pedido = pedidoService.crear(form);
+        ra.addFlashAttribute("mensajeExito", "Pedido " + pedido.numeroPedido() + " creado.");
+        return "redirect:/pedidos/" + pedido.id();
+    }
+
+    @GetMapping("/{id}")
+    public String detalle(@PathVariable Long id, Model model) {
+        model.addAttribute("pedido", pedidoService.buscarPorId(id));
+        return "pedidos/detalle";
+    }
+
+    @PostMapping("/{id}/confirmar")
+    public String confirmar(@PathVariable Long id, RedirectAttributes ra) {
+        try {
+            pedidoService.confirmar(id);
+            ra.addFlashAttribute("mensajeExito", "Pedido confirmado y stock actualizado.");
+        } catch (StockInsuficienteException | TransicionEstadoInvalidaException e) {
+            ra.addFlashAttribute("mensajeError", e.getMessage());
+        }
+        return "redirect:/pedidos/" + id;
+    }
+
+    private void cargarSelectores(Model model) {
+        model.addAttribute("clientes", clienteService.listarTodos());
+        model.addAttribute("productos", productoService.listarActivos());
+    }
+}
+```
+
+La creación se resuelve íntegramente en `PedidoService`: el controlador no busca entidades ni calcula importes.
+
+## Paso 7 — Servicio de ventas
+
+```java
+@Service
+public class PedidoService {
+    @Transactional
+    public PedidoDTO crear(PedidoFormDTO form) {
+        Cliente cliente = clienteRepository.findById(form.getClienteId())
+                .orElseThrow(() -> new RecursoNoEncontradoException(
+                        "Cliente", form.getClienteId()));
+        Producto producto = productoRepository.findById(form.getProductoId())
+                .orElseThrow(() -> new RecursoNoEncontradoException(
+                        "Producto", form.getProductoId()));
+
+        LineaPedido linea = new LineaPedido();
+        linea.setProducto(producto);
+        linea.setCantidad(form.getCantidad());
+        linea.setPrecioUnitario(producto.getPrecioVenta());
+        linea.setSubtotal(producto.getPrecioVenta()
+                .multiply(BigDecimal.valueOf(form.getCantidad())));
+
+        Pedido pedido = new Pedido();
+        pedido.setNumeroPedido(generarNumeroPedido());
+        pedido.setFecha(form.getFecha() != null ? form.getFecha() : LocalDate.now());
+        pedido.setEstado(EstadoPedido.BORRADOR);
+        pedido.setCliente(cliente);
+        pedido.setObservaciones(form.getObservaciones());
+        pedido.setTotal(linea.getSubtotal());
+        pedido.agregarLinea(linea);
+        return toDTO(pedidoRepository.save(pedido));
+    }
+
+    @Transactional
+    public PedidoDTO confirmar(Long id) {
+        Pedido pedido = pedidoRepository.buscarCompletoPorId(id)
+                .orElseThrow(() -> new RecursoNoEncontradoException("Pedido", id));
+
+        if (pedido.getEstado() != EstadoPedido.BORRADOR) {
+            throw new TransicionEstadoInvalidaException(
+                    "Solo se puede confirmar un pedido en borrador");
+        }
+
+        // Validar todas las líneas antes de tocar el stock.
+        for (LineaPedido linea : pedido.getLineas()) {
+            if (linea.getProducto().getStock() < linea.getCantidad()) {
+                throw new StockInsuficienteException(
+                        linea.getProducto().getReferencia(),
+                        linea.getProducto().getStock(), linea.getCantidad());
+            }
+        }
+
+        for (LineaPedido linea : pedido.getLineas()) {
+            Producto producto = linea.getProducto();
+            producto.setStock(producto.getStock() - linea.getCantidad());
+        }
+        pedido.setEstado(EstadoPedido.CONFIRMADO);
+        pedido.setFechaConfirmacion(LocalDate.now());
+        return toDTO(pedido);
+    }
+}
+```
+
+La validación previa es fundamental. Si una línea posterior no tiene stock, el bucle de descuento no comienza. Además, la excepción deshace cualquier cambio accidental por problemas posteriores.
+
+## Paso 8 — Controlador y servicio de compras
+
+### Rutas MVC
+
+```text
+GET  /compras
+GET  /compras/nuevo
+POST /compras/nuevo
+GET  /compras/{id}
+POST /compras/{id}/recibir
+```
+
+### Crear una orden de compra
+
+```java
+@GetMapping("/nuevo")
+public String nuevaOrden(Model model) {
+    OrdenCompraFormDTO form = new OrdenCompraFormDTO();
+    form.setFecha(LocalDate.now());
+    model.addAttribute("ordenForm", form);
+    cargarSelectores(model);
+    return "ordenes-compra/formulario";
+}
+
+@PostMapping("/nuevo")
+public String crearOrden(
+        @Valid @ModelAttribute("ordenForm") OrdenCompraFormDTO form,
+        BindingResult br, Model model, RedirectAttributes ra) {
+    if (br.hasErrors()) {
+        cargarSelectores(model);
+        return "ordenes-compra/formulario";
+    }
+    OrdenCompraDTO orden = ordenCompraService.crear(form);
+    ra.addFlashAttribute("mensajeExito", "Orden " + orden.numeroOrden() + " creada.");
+    return "redirect:/compras/" + orden.id();
+}
+```
+
+El servicio obtiene proveedor y producto, crea la línea con el precio acordado, calcula el subtotal y total, asigna `PENDIENTE` y guarda. La orden no incrementa stock al crearse: todavía no se ha recibido la mercancía.
+
+### Recibir mercancía
+
+```java
+@Transactional
+public OrdenCompraDTO recibir(Long id) {
+    OrdenCompra orden = ordenCompraRepository.buscarCompletaPorId(id)
+            .orElseThrow(() -> new RecursoNoEncontradoException("Orden de compra", id));
+
+    if (orden.getEstado() != EstadoOrdenCompra.PENDIENTE) {
+        throw new TransicionEstadoInvalidaException(
+                "Solo se puede recibir una orden pendiente");
+    }
+
+    for (LineaOrdenCompra linea : orden.getLineas()) {
+        Producto producto = linea.getProducto();
+        producto.setStock(producto.getStock() + linea.getCantidad());
+    }
+
+    orden.setEstado(EstadoOrdenCompra.RECIBIDA);
+    orden.setFechaRecepcion(LocalDate.now());
+    return toDTO(orden);
+}
+```
+
+El `@PostMapping("/{id}/recibir")` captura la excepción de transición, añade un `mensajeError` flash y vuelve al detalle. Una orden recibida dos veces no debe aumentar el inventario.
+
+## Paso 9 — Detalle y acciones permitidas
+
+### Venta
+
+```html
+<div th:each="linea : ${pedido.lineas}">
+  <span th:text="${linea.referencia}"></span>
+  <span th:text="${linea.cantidad}"></span>
+  <span th:text="${#numbers.formatDecimal(linea.subtotal, 1, 2)}"></span>
+</div>
+
+<strong th:text="${#numbers.formatDecimal(pedido.total, 1, 2)}"></strong>
+
+<form th:if="${pedido.estado.name() == 'BORRADOR'}"
+      th:action="@{/pedidos/{id}/confirmar(id=${pedido.id})}" method="post">
+  <button type="submit" class="btn btn-success">Confirmar pedido</button>
+</form>
+```
+
+### Compra
+
+```html
+<form th:if="${orden.estado.name() == 'PENDIENTE'}"
+      th:action="@{/compras/{id}/recibir(id=${orden.id})}" method="post">
+  <button type="submit" class="btn btn-success">Recibir mercancía</button>
+</form>
+```
+
+Los listados muestran número, fecha, cliente o proveedor, estado, total y enlace al detalle. El botón condiciona la experiencia, mientras el servicio vuelve a validar para impedir solicitudes manipuladas.
+
+## Paso 10 — Excepciones de negocio
+
+```java
+public class StockInsuficienteException extends RuntimeException {
+    public StockInsuficienteException(String referencia,
+                                      int disponible, int solicitado) {
+        super("Stock insuficiente para '" + referencia + "': disponible "
+                + disponible + ", solicitado " + solicitado);
+    }
+}
+
+public class TransicionEstadoInvalidaException extends RuntimeException {
+    public TransicionEstadoInvalidaException(String mensaje) {
+        super(mensaje);
+    }
+}
+```
+
+Los errores de campo se muestran junto al input con `BindingResult`. Los errores de acción, como stock insuficiente o doble recepción, se muestran con flash en el detalle. El servicio conserva la misma autoridad aunque un usuario invoque la URL directamente.
+
+## Prueba funcional completa
+
+1. Crear un producto activo con stock 5.
+2. Abrir `/pedidos/nuevo` y crear un pedido de 3 unidades.
+3. Comprobar que al crearlo el stock sigue siendo 5.
+4. Confirmar el pedido y comprobar que pasa a 2.
+5. Intentar confirmar otra vez: estado rechazado y stock sigue en 2.
+6. Crear otro pedido de 3 unidades para producir stock insuficiente.
+7. Confirmar y comprobar que ni el pedido ni el stock cambian.
+8. Crear una orden de compra desde `/compras/nuevo` por 10 unidades.
+9. Comprobar que al crearla el stock sigue en 2 y su estado es `PENDIENTE`.
+10. Recibirla y comprobar que el stock pasa a 12 y el estado a `RECIBIDA`.
+11. Intentar recibirla otra vez: no cambia el stock.
+12. Revisar líneas, snapshots de precio, totales y fechas en los detalles.
+
+## Criterios de aceptación
+
+- Hay pedido y orden de compra con relaciones JPA bidireccionales.
+- Ambos documentos se crean mediante formularios MVC, incluida la orden de compra.
+- Los selectores emplean DTO de lectura y conservan selección tras un error.
+- Los estados limitan las acciones tanto en la vista como en el servicio.
+- La confirmación descuenta stock una sola vez y de forma atómica.
+- La recepción incrementa stock una sola vez y de forma atómica.
+- Las operaciones fallidas no dejan cambios parciales.
+- Los listados muestran estado, total y enlace al detalle.
+- El stock y los documentos se modifican exclusivamente mediante servicios.
+
+## Entrega
+
+- entidades y enums de compra y venta;
+- repositorios y consultas completas;
+- DTO de formularios y lectura;
+- servicios transaccionales;
+- controladores MVC de Pedidos y Compras;
+- vistas de lista, formulario y detalle;
+- acciones de confirmar y recibir;
+- control de errores de validación y negocio;
+- pruebas manuales documentadas.
+
+## Ampliaciones posteriores
+
+- varias líneas dinámicas;
+- edición restringida mientras el documento está en borrador o pendiente;
+- transición de pedido a `ENVIADO`;
+- cancelaciones compensatorias;
+- pruebas de integración de concurrencia y consistencia del stock.

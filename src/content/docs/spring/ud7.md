@@ -1,703 +1,569 @@
 ---
-title: "UD7: Módulos Avanzados y Dashboard"
-description: Módulo de Compras con Proveedores y Órdenes de Compra (Reto 7), Dashboard de KPIs y módulo RRHH de Empleados (Reto Final). Unidad teórica de cierre del proyecto integrador.
+title: "UD7: API REST, identidad y seguridad"
+description: "REST, errores HTTP y Swagger; después Empleados y Usuarios con relación opcional; finalmente seguridad MVC con sesión y API con JWT."
 ---
 
-### UD7 — Módulos Avanzados y Dashboard
+### UD7 — API REST, identidad y seguridad
 **Módulo SGE · DAM · IES Doctor Balmis**
 
----
-
-> **Herramientas:** Spring MVC, Thymeleaf, Spring Data JPA, Swagger/OpenAPI  
-> **Prerequisito:** [UD6 — Formularios Web con Thymeleaf](/sge/spring/ud6)  
-> **Objetivo:** Completar el ciclo de negocio del ERP Balmis añadiendo el módulo de Compras (proveedores y órdenes), el Dashboard de KPIs y el módulo RRHH de empleados.
+> **Prerrequisitos:** [UD5c — DTO, validación y arquitectura por capas](/sge/spring/ud5c), CRUD MVC de Productos, Clientes y Proveedores, y operaciones de Ventas y Compras del proyecto `erpbalmis_5`.  
+> **Objetivo:** exponer los servicios existentes como una API documentada, modelar personas y cuentas de acceso, y proteger MVC mediante sesión y REST mediante JWT.
 
 ---
 
 ## Índice
 
-1. [El módulo de Compras: Proveedores y Órdenes](#1-el-módulo-de-compras-proveedores-y-órdenes)
-2. [Entidad Proveedor — campos y diseño](#2-entidad-proveedor--campos-y-diseño)
-3. [ProveedorService — CRUD con validación de email](#3-proveedorservice--crud-con-validación-de-email)
-4. [ProveedorController — CRUD completo MVC](#4-proveedorcontroller--crud-completo-mvc)
-5. [Entidad OrdenCompra y LineaOrdenCompra](#5-entidad-ordencompra-y-lineaordencompra)
-6. [OrdenCompraService — creación y recepción con stock](#6-ordencompraservice--creación-y-recepción-con-stock)
-7. [OrdenCompraController — vista de lista y botón Recibir](#7-ordencompracontroller--vista-de-lista-y-botón-recibir)
-8. [API REST de Compras — ProveedorRestController y OrdenCompraRestController](#8-api-rest-de-compras)
-9. [🎯 PAUSA: Aquí puedes completar el **Reto 7**](#9--pausa-aquí-puedes-completar-el-reto-7)
-10. [Dashboard de KPIs — DashboardService y DashboardController](#10-dashboard-de-kpis)
-11. [Módulo RRHH — Empleado vinculado a Usuario](#11-módulo-rrhh--empleado-vinculado-a-usuario)
-12. [EmpleadoService — CRUD con usuario opcional](#12-empleadoservice--crud-con-usuario-opcional)
-13. [EmpleadoController — CRUD completo MVC con detalle](#13-empleadocontroller--crud-completo-mvc-con-detalle)
-14. [Navbar reutilizable y fragmento de layout](#14-navbar-reutilizable-y-fragmento-de-layout)
-15. [🎯 PAUSA: Aquí puedes completar el **Reto 8 Final**](#15--pausa-aquí-puedes-completar-el-reto-8-final)
+1. [Una aplicación, dos interfaces](#1-una-aplicación-dos-interfaces)
+2. [API REST sobre los servicios existentes](#2-api-rest-sobre-los-servicios-existentes)
+3. [Contratos HTTP, `ResponseEntity` y DTO](#3-contratos-http-responseentity-y-dto)
+4. [Errores HTTP homogéneos](#4-errores-http-homogéneos)
+5. [Swagger/OpenAPI](#5-swaggeropenapi)
+6. [API de clientes, productos y proveedores](#6-api-de-clientes-productos-y-proveedores)
+7. [API de ventas y compras](#7-api-de-ventas-y-compras)
+8. [🎯 Reto 6 — API REST y Swagger](#8--reto-6--api-rest-y-swagger)
+9. [Empleados y Usuarios: dos conceptos distintos](#9-empleados-y-usuarios-dos-conceptos-distintos)
+10. [Relación uno a uno opcional](#10-relación-uno-a-uno-opcional)
+11. [DTO, validación y servicio transaccional](#11-dto-validación-y-servicio-transaccional)
+12. [CRUD MVC conjunto](#12-crud-mvc-conjunto)
+13. [🎯 Reto 7 — Empleados y Usuarios](#13--reto-7--empleados-y-usuarios)
+14. [Seguridad: autenticación y autorización](#14-seguridad-autenticación-y-autorización)
+15. [Usuarios, BCrypt y `UserDetailsService`](#15-usuarios-bcrypt-y-userdetailsservice)
+16. [Seguridad MVC con sesión HTTP](#16-seguridad-mvc-con-sesión-http)
+17. [JWT para la API](#17-jwt-para-la-api)
+18. [Dos cadenas de seguridad](#18-dos-cadenas-de-seguridad)
+19. [Roles, templates y Swagger con Bearer](#19-roles-templates-y-swagger-con-bearer)
+20. [🎯 Reto 8 — Seguridad](#20--reto-8--seguridad)
+21. [Resumen](#21-resumen)
 
 ---
 
-## 1. El módulo de Compras: Proveedores y Órdenes
+## 1. Una aplicación, dos interfaces
 
-El módulo de Compras cierra el ciclo de negocio del ERP Balmis. Si en el Reto 5 gestionamos las **salidas** de stock (pedidos de clientes), ahora gestionamos las **entradas**: órdenes de compra a proveedores.
+El ERP Balmis ya ofrece páginas HTML. Esta unidad añade una interfaz JSON para clientes que no son un navegador, pero no crea otra aplicación ni repite la lógica:
 
-### Flujo de negocio del módulo Compras
-
+```text
+Navegador → @Controller → Service → Repository → BD
+                     └────────────┘
+Cliente API → @RestController ─┘
 ```
-Proveedor  →  Orden de Compra (PENDIENTE)  →  Recepción (RECIBIDA)  →  +Stock productos
-```
 
-| Concepto | Descripción |
-|---|---|
-| `Proveedor` | Empresa o autónomo que suministra productos |
-| `OrdenCompra` | Solicitud de compra a un proveedor con líneas de productos |
-| `LineaOrdenCompra` | Producto + cantidad + precio unitario de una orden |
-| `EstadoOrdenCompra` | `PENDIENTE`, `RECIBIDA`, `CANCELADA` |
-
-### Comparación con Axelor
-
-| Axelor | ERP Balmis |
-|---|---|
-| Módulo Compras → Proveedores (formulario automático) | `ProveedorController` + `proveedores/formulario.html` |
-| Módulo Compras → Órdenes de Compra | `OrdenCompraController` + `ordenes/lista.html` |
-| Botón "Validar" en la orden → actualiza stock | `POST /ordenes-compra/{id}/recibir` → `OrdenCompraService.recibirOrden()` |
-
----
-
-## 2. Entidad Proveedor — campos y diseño
-
-La entidad `Proveedor` es análoga a `Cliente` pero representa al lado de la oferta:
+Una petición MVC devuelve un nombre de plantilla y construye una vista:
 
 ```java
-@Entity
-@Table(name = "proveedores")
-public class Proveedor {
-
-    @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(nullable = false, unique = true)
-    private String codigoProveedor;    // "PROV001"
-
-    @Column(nullable = false)
-    private String nombre;             // Razón social
-
-    @Column(nullable = false, unique = true)
-    private String email;
-
-    private String telefono;
-    private String direccion;
-    private String personaContacto;
-
-    private LocalDate fechaAlta;
-    private LocalDate fechaModificacion;
-    private Boolean activo;
-
-    // getters/setters
+@GetMapping("/clientes")
+public String lista(Model model) {
+    model.addAttribute("clientes", clienteService.listarTodos());
+    return "clientes/lista";
 }
 ```
 
-### ProveedorRequestDTO — formulario y API
+Una petición REST serializa un DTO:
 
 ```java
-public class ProveedorRequestDTO {
-
-    @NotBlank(message = "El código de proveedor es obligatorio")
-    private String codigoProveedor;
-
-    @NotBlank(message = "El nombre es obligatorio")
-    private String nombre;
-
-    @NotBlank(message = "El email es obligatorio")
-    @Email(message = "El email no tiene un formato válido")
-    private String email;
-
-    private String telefono;
-    private String direccion;
-    private String personaContacto;
-
-    // getters/setters
+@GetMapping
+public List<ClienteDTO> lista() {
+    return clienteService.listarTodos();
 }
 ```
 
-### ProveedorDTO — respuesta de lectura (record)
+### Responsabilidad correcta
+
+El controlador REST:
+
+- traduce URL, método, parámetros y JSON;
+- valida el DTO con `@Valid`;
+- selecciona el código HTTP con `ResponseEntity`;
+- documenta el contrato.
+
+El servicio sigue siendo responsable de:
+
+- reglas de negocio;
+- transiciones de estado;
+- email/referencia únicos;
+- cálculos;
+- stock y rollback;
+- conversión de entidad a DTO.
 
 ```java
-public record ProveedorDTO(
-    Long id,
-    String codigoProveedor,
-    String nombre,
-    String email,
-    String telefono,
-    String direccion,
-    String personaContacto,
-    LocalDate fechaAlta,
-    LocalDate fechaModificacion,
-    Boolean activo
-) {}
-```
+// Incorrecto: lógica de negocio en dos controladores.
+@PostMapping
+public PedidoDTO crear(@RequestBody PedidoRequestDTO request) {
+    Pedido pedido = new Pedido();
+    // calcular stock, total, estado...
+}
 
----
-
-## 3. ProveedorService — CRUD con validación de email
-
-`ProveedorService` sigue el mismo patrón que `ClienteService`: CRUD completo con validación de email único y mapeo a DTO.
-
-```java
-@Service
-@Transactional(readOnly = true)
-public class ProveedorService {
-
-    private final ProveedorRepository proveedorRepository;
-
-    // ── Consultas ────────────────────────────────────────────────────────────
-
-    public List<ProveedorDTO> listarTodos() {
-        return proveedorRepository.findAll().stream()
-                .map(this::toDTO).toList();
-    }
-
-    public ProveedorDTO buscarPorId(Long id) {
-        return toDTO(obtenerEntidad(id));
-    }
-
-    // ── Escritura ─────────────────────────────────────────────────────────────
-
-    @Transactional
-    public ProveedorDTO crear(ProveedorRequestDTO request) {
-        validarEmailUnico(request.getEmail(), null);
-        Proveedor proveedor = new Proveedor();
-        aplicarCambios(proveedor, request);
-        proveedor.setFechaAlta(LocalDate.now());
-        proveedor.setActivo(true);
-        return toDTO(proveedorRepository.save(proveedor));
-    }
-
-    @Transactional
-    public ProveedorDTO actualizar(Long id, ProveedorRequestDTO request) {
-        Proveedor proveedor = obtenerEntidad(id);
-        validarEmailUnico(request.getEmail(), id);
-        aplicarCambios(proveedor, request);
-        return toDTO(proveedorRepository.save(proveedor));
-    }
-
-    @Transactional
-    public void eliminar(Long id) {
-        if (!proveedorRepository.existsById(id)) {
-            throw new RecursoNoEncontradoException("Proveedor", id);
-        }
-        proveedorRepository.deleteById(id);
-    }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private void validarEmailUnico(String email, Long idActual) {
-        proveedorRepository.findByEmail(email).ifPresent(existente -> {
-            if (!existente.getId().equals(idActual)) {
-                throw new EmailDuplicadoException(email);
-            }
-        });
-    }
-
-    private void aplicarCambios(Proveedor p, ProveedorRequestDTO r) {
-        p.setCodigoProveedor(r.getCodigoProveedor());
-        p.setNombre(r.getNombre());
-        p.setEmail(r.getEmail());
-        p.setTelefono(r.getTelefono());
-        p.setDireccion(r.getDireccion());
-        p.setPersonaContacto(r.getPersonaContacto());
-        p.setFechaModificacion(LocalDate.now());
-    }
-
-    private ProveedorDTO toDTO(Proveedor p) {
-        return new ProveedorDTO(p.getId(), p.getCodigoProveedor(), p.getNombre(),
-                p.getEmail(), p.getTelefono(), p.getDireccion(),
-                p.getPersonaContacto(), p.getFechaAlta(),
-                p.getFechaModificacion(), p.getActivo());
-    }
+// Correcto: la interfaz delega.
+@PostMapping
+public ResponseEntity<PedidoDTO> crear(
+        @Valid @RequestBody PedidoRequestDTO request) {
+    return ResponseEntity.status(HttpStatus.CREATED)
+            .body(pedidoService.crear(request));
 }
 ```
 
-> **Reutilización del patrón:** `ProveedorService` es estructuralmente idéntico a `ClienteService`. Una vez aprendido el patrón en el Reto 4, replicarlo para Proveedores es mecánico: cambiar el nombre de la entidad, el repositorio y los campos.
+> Un cliente HTTP nunca debe recibir directamente entidades JPA con relaciones bidireccionales. Los DTO evitan ciclos de Jackson, cargas lazy inesperadas y cambios accidentales del contrato público.
 
----
+## 2. API REST sobre los servicios existentes
 
-## 4. ProveedorController — CRUD completo MVC
+Se construyen cinco familias de endpoints:
 
-`ProveedorController` implementa el CRUD de siete endpoints que ya conoces de `ClienteController`. La novedad es que en la página de eliminación usamos una plantilla específica `confirmar-eliminar.html` en lugar de la plantilla `eliminar.html`, ambas válidas:
-
-```java
-@Controller
-@RequestMapping("/proveedores")
-public class ProveedorController {
-
-    private final ProveedorService proveedorService;
-
-    // ── Listado ──────────────────────────────────────────────────────────────
-
-    @GetMapping
-    public String lista(Model model) {
-        model.addAttribute("proveedores", proveedorService.listarTodos());
-        return "proveedores/lista";
-    }
-
-    // ── Alta ─────────────────────────────────────────────────────────────────
-
-    @GetMapping("/nuevo")
-    public String formularioNuevo(Model model) {
-        model.addAttribute("proveedorForm", new ProveedorRequestDTO());
-        model.addAttribute("modoEdicion", false);
-        return "proveedores/formulario";
-    }
-
-    @PostMapping("/nuevo")
-    public String guardarNuevo(
-            @Valid @ModelAttribute("proveedorForm") ProveedorRequestDTO form,
-            BindingResult br, Model model, RedirectAttributes ra) {
-
-        if (br.hasErrors()) {
-            model.addAttribute("modoEdicion", false);
-            return "proveedores/formulario";
-        }
-        try {
-            proveedorService.crear(form);
-            ra.addFlashAttribute("mensajeExito",
-                    "Proveedor '" + form.getNombre() + "' creado correctamente.");
-        } catch (EmailDuplicadoException e) {
-            br.rejectValue("email", "email.duplicado", e.getMessage());
-            model.addAttribute("modoEdicion", false);
-            return "proveedores/formulario";
-        }
-        return "redirect:/proveedores";
-    }
-
-    // ── Edición ───────────────────────────────────────────────────────────────
-
-    @GetMapping("/{id}/editar")
-    public String formularioEditar(@PathVariable Long id, Model model) {
-        ProveedorDTO prov = proveedorService.buscarPorId(id);
-        ProveedorRequestDTO form = new ProveedorRequestDTO();
-        form.setCodigoProveedor(prov.codigoProveedor());
-        form.setNombre(prov.nombre());
-        form.setEmail(prov.email());
-        form.setTelefono(prov.telefono());
-        form.setDireccion(prov.direccion());
-        form.setPersonaContacto(prov.personaContacto());
-        model.addAttribute("proveedorForm", form);
-        model.addAttribute("proveedorId", id);
-        model.addAttribute("modoEdicion", true);
-        return "proveedores/formulario";
-    }
-
-    @PostMapping("/{id}/editar")
-    public String guardarEdicion(
-            @PathVariable Long id,
-            @Valid @ModelAttribute("proveedorForm") ProveedorRequestDTO form,
-            BindingResult br, Model model, RedirectAttributes ra) {
-
-        if (br.hasErrors()) {
-            model.addAttribute("proveedorId", id);
-            model.addAttribute("modoEdicion", true);
-            return "proveedores/formulario";
-        }
-        try {
-            proveedorService.actualizar(id, form);
-            ra.addFlashAttribute("mensajeExito",
-                    "Proveedor '" + form.getNombre() + "' actualizado correctamente.");
-        } catch (EmailDuplicadoException e) {
-            br.rejectValue("email", "email.duplicado", e.getMessage());
-            model.addAttribute("proveedorId", id);
-            model.addAttribute("modoEdicion", true);
-            return "proveedores/formulario";
-        }
-        return "redirect:/proveedores";
-    }
-
-    // ── Baja ──────────────────────────────────────────────────────────────────
-
-    @GetMapping("/{id}/eliminar")
-    public String confirmarEliminar(@PathVariable Long id, Model model) {
-        model.addAttribute("proveedor", proveedorService.buscarPorId(id));
-        return "proveedores/confirmar-eliminar";
-    }
-
-    @PostMapping("/{id}/eliminar")
-    public String ejecutarEliminar(@PathVariable Long id, RedirectAttributes ra) {
-        String nombre = proveedorService.buscarPorId(id).nombre();
-        proveedorService.eliminar(id);
-        ra.addFlashAttribute("mensajeExito",
-                "Proveedor '" + nombre + "' eliminado correctamente.");
-        return "redirect:/proveedores";
-    }
-}
-```
-
-### Plantilla de lista de proveedores con `sec:authorize`
-
-```html
-<!-- proveedores/lista.html (fragmento clave) -->
-<tr th:each="prov : ${proveedores}">
-    <td th:text="${prov.codigoProveedor()}"></td>
-    <td th:text="${prov.nombre()}"></td>
-    <td th:text="${prov.email()}"></td>
-    <td th:text="${prov.telefono() != null ? prov.telefono() : '—'}"></td>
-    <td th:text="${prov.personaContacto() != null ? prov.personaContacto() : '—'}"></td>
-    <td>
-        <span class="badge"
-              th:classappend="${prov.activo()} ? 'bg-success' : 'bg-secondary'"
-              th:text="${prov.activo()} ? 'Activo' : 'Inactivo'"></span>
-    </td>
-    <td class="text-end">
-        <a th:href="@{/proveedores/{id}/editar(id=${prov.id()})}"
-           class="btn btn-outline-primary btn-sm"
-           sec:authorize="hasAnyRole('ADMIN','MANAGER')">Editar</a>
-        <a th:href="@{/proveedores/{id}/eliminar(id=${prov.id()})}"
-           class="btn btn-outline-danger btn-sm"
-           sec:authorize="hasRole('ADMIN')">Eliminar</a>
-    </td>
-</tr>
-```
-
-> Los botones de acción utilizan `sec:authorize` exactamente igual que en el Reto 6: el rol `ADMIN` puede eliminar, y `ADMIN`/`MANAGER` pueden editar y crear.
-
----
-
-## 5. Entidad OrdenCompra y LineaOrdenCompra
-
-La relación entre `OrdenCompra` y `LineaOrdenCompra` es `OneToMany` con cascade, igual que la relación entre `Pedido` y `LineaPedido` del Reto 5.
-
-```java
-@Entity
-@Table(name = "ordenes_compra")
-public class OrdenCompra {
-
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @Column(nullable = false, unique = true)
-    private String numeroOrden;        // "OC-20260610-001"
-
-    @Column(nullable = false)
-    private LocalDate fecha;
-
-    @Enumerated(EnumType.STRING)
-    @Column(nullable = false)
-    private EstadoOrdenCompra estado;  // PENDIENTE, RECIBIDA, CANCELADA
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "proveedor_id", nullable = false)
-    private Proveedor proveedor;
-
-    @OneToMany(mappedBy = "ordenCompra",
-               cascade = CascadeType.ALL, orphanRemoval = true)
-    private List<LineaOrdenCompra> lineas = new ArrayList<>();
-
-    private BigDecimal total;
-    private LocalDate fechaRecepcion;  // se rellena al recibir la orden
-    private String notas;
-
-    // getters/setters
-}
-
-@Entity
-@Table(name = "lineas_orden_compra")
-public class LineaOrdenCompra {
-
-    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
-    private Long id;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "orden_compra_id")
-    private OrdenCompra ordenCompra;
-
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "producto_id")
-    private Producto producto;
-
-    @Column(nullable = false)
-    private Integer cantidad;
-
-    @Column(nullable = false, precision = 10, scale = 2)
-    private BigDecimal precioUnitario;
-
-    @Column(nullable = false, precision = 10, scale = 2)
-    private BigDecimal subtotal;
-
-    // getters/setters
-}
-```
-
-### Enum EstadoOrdenCompra
-
-```java
-public enum EstadoOrdenCompra {
-    PENDIENTE,   // recién creada, esperando entrega del proveedor
-    RECIBIDA,    // mercancía recibida, stock actualizado
-    CANCELADA    // cancelada, no modifica stock
-}
-```
-
----
-
-## 6. OrdenCompraService — creación y recepción con stock
-
-La lógica más importante del módulo Compras está en `recibirOrden()`: al marcar una orden como `RECIBIDA`, el servicio incrementa el stock de cada producto de las líneas. Esta es la operación simétrica al decremento de stock que se produce al confirmar un pedido de venta.
-
-```java
-@Service
-@Transactional(readOnly = true)
-public class OrdenCompraService {
-
-    private final OrdenCompraRepository ordenCompraRepository;
-    private final ProveedorRepository proveedorRepository;
-    private final ProductoRepository productoRepository;
-
-    // ── Consultas ────────────────────────────────────────────────────────────
-
-    public List<OrdenCompraDTO> listarTodas() {
-        return ordenCompraRepository.findAll().stream()
-                .map(this::toDTO).toList();
-    }
-
-    public OrdenCompraDTO buscarPorId(Long id) {
-        return toDTO(obtenerEntidad(id));
-    }
-
-    // ── Crear orden (estado PENDIENTE) ────────────────────────────────────────
-
-    @Transactional
-    public OrdenCompraDTO crear(OrdenCompraRequestDTO dto) {
-        Proveedor proveedor = proveedorRepository.findById(dto.proveedorId())
-                .orElseThrow(() -> new RecursoNoEncontradoException("Proveedor", dto.proveedorId()));
-
-        OrdenCompra orden = new OrdenCompra();
-        orden.setNumeroOrden(generarNumeroOrden());  // "OC-YYYYMMDD-NNN"
-        orden.setFecha(LocalDate.now());
-        orden.setEstado(EstadoOrdenCompra.PENDIENTE);
-        orden.setProveedor(proveedor);
-        orden.setNotas(dto.notas());
-
-        BigDecimal total = BigDecimal.ZERO;
-        for (var lineaDto : dto.lineas()) {
-            Producto producto = productoRepository.findById(lineaDto.productoId())
-                    .orElseThrow(() -> new RecursoNoEncontradoException("Producto", lineaDto.productoId()));
-
-            LineaOrdenCompra linea = new LineaOrdenCompra();
-            linea.setOrdenCompra(orden);
-            linea.setProducto(producto);
-            linea.setCantidad(lineaDto.cantidad());
-            linea.setPrecioUnitario(lineaDto.precioUnitario());
-            BigDecimal subtotal = lineaDto.precioUnitario()
-                    .multiply(BigDecimal.valueOf(lineaDto.cantidad()));
-            linea.setSubtotal(subtotal);
-            orden.getLineas().add(linea);
-            total = total.add(subtotal);
-        }
-        orden.setTotal(total);
-        return toDTO(ordenCompraRepository.save(orden));
-    }
-
-    // ── Marcar como RECIBIDA: incrementa stock ─────────────────────────────────
-
-    @Transactional
-    public OrdenCompraDTO recibirOrden(Long id) {
-        OrdenCompra orden = obtenerEntidad(id);
-
-        // HTTP 409 si la orden ya está cancelada o ya fue recibida
-        if (orden.getEstado() == EstadoOrdenCompra.CANCELADA) {
-            throw new OrdenCanceladaException(id);
-        }
-        if (orden.getEstado() == EstadoOrdenCompra.RECIBIDA) {
-            throw new OrdenCanceladaException(
-                    "La orden " + orden.getNumeroOrden() + " ya fue recibida.");
-        }
-
-        // Incrementar stock de cada producto en las líneas
-        for (LineaOrdenCompra linea : orden.getLineas()) {
-            Producto producto = linea.getProducto();
-            producto.setStock(producto.getStock() + linea.getCantidad());
-            productoRepository.save(producto);
-        }
-
-        orden.setEstado(EstadoOrdenCompra.RECIBIDA);
-        orden.setFechaRecepcion(LocalDate.now());
-        return toDTO(ordenCompraRepository.save(orden));
-    }
-
-    // ── Generación de número de orden ─────────────────────────────────────────
-
-    private String generarNumeroOrden() {
-        String hoy = LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd"));
-        String ultimo = ordenCompraRepository.findMaxNumeroOrdenByFecha(hoy);
-        int seq = (ultimo != null)
-                ? Integer.parseInt(ultimo.split("-")[2]) + 1
-                : 1;
-        return String.format("OC-%s-%03d", hoy, seq);
-    }
-}
-```
-
-### Simetría entre Ventas y Compras
-
-| Operación | Módulo Ventas (Reto 5) | Módulo Compras (Reto 7) |
+| Recurso | URL base | Operación especial |
 |---|---|---|
-| Creación | `PedidoService.crear()` → BORRADOR | `OrdenCompraService.crear()` → PENDIENTE |
-| Confirmación | `confirmarPedido()` → **decrementa** stock | `recibirOrden()` → **incrementa** stock |
-| Validación stock | HTTP 422 si stock insuficiente | HTTP 409 si ya cancelada/recibida |
-| Número autogenerado | `PED-NNN` | `OC-YYYYMMDD-NNN` |
+| Productos | `/api/productos` | actualización de catálogo/stock |
+| Clientes | `/api/clientes` | cambio de tipo |
+| Proveedores | `/api/proveedores` | CRUD completo |
+| Ventas | `/api/pedidos` | confirmar/cancelar |
+| Compras | `/api/ordenes-compra` | recibir/cancelar |
 
----
-
-## 7. OrdenCompraController — vista de lista y botón Recibir
-
-`OrdenCompraController` solo necesita dos endpoints: uno para listar y otro para marcar como recibida. La creación de órdenes se delega a la API REST (para que sea Swagger/Postman quien las cree en la demo).
+`@RestController` equivale conceptualmente a `@Controller` más `@ResponseBody`. Jackson convierte el valor retornado a JSON y convierte el cuerpo `Content-Type: application/json` en el DTO de entrada.
 
 ```java
-@Controller
-@RequestMapping("/ordenes-compra")
-public class OrdenCompraController {
+@RestController
+@RequestMapping("/api/productos")
+public class ProductoRestController {
 
-    private final OrdenCompraService ordenCompraService;
+    private final ProductoService productoService;
 
-    // ── Listado ──────────────────────────────────────────────────────────────
-
-    @GetMapping
-    public String lista(Model model) {
-        model.addAttribute("ordenes", ordenCompraService.listarTodas());
-        return "ordenes/lista";
-    }
-
-    // ── Marcar como recibida ──────────────────────────────────────────────────
-
-    @PostMapping("/{id}/recibir")
-    public String recibirOrden(@PathVariable Long id, RedirectAttributes ra) {
-        try {
-            ordenCompraService.recibirOrden(id);
-            ra.addFlashAttribute("mensajeExito",
-                    "Orden marcada como RECIBIDA. Stock actualizado.");
-        } catch (OrdenCanceladaException e) {
-            ra.addFlashAttribute("mensajeError", e.getMessage());
-        }
-        return "redirect:/ordenes-compra";
+    public ProductoRestController(ProductoService productoService) {
+        this.productoService = productoService;
     }
 }
 ```
 
-### Plantilla `ordenes/lista.html` — botón Recibir condicionado
+Los endpoints deben ser sustantivos y usar verbos HTTP:
 
-El botón "Recibir" solo aparece si el estado es `PENDIENTE` **y** el usuario tiene rol `ADMIN` o `MANAGER`. Para las órdenes ya procesadas, se muestra un texto "Sin acciones":
-
-```html
-<!-- ordenes/lista.html (fragmento de la columna Acciones) -->
-<td class="text-end">
-    <!-- Botón visible solo para PENDIENTE y con rol ADMIN/MANAGER -->
-    <form th:if="${orden.estado().name() == 'PENDIENTE'}"
-          th:action="@{/ordenes-compra/{id}/recibir(id=${orden.id()})}"
-          method="post"
-          class="d-inline"
-          sec:authorize="hasAnyRole('ADMIN','MANAGER')">
-        <button type="submit"
-                class="btn btn-success btn-sm"
-                onclick="return confirm('¿Marcar esta orden como recibida? Se actualizará el stock.')">
-            Recibir
-        </button>
-    </form>
-    <span th:if="${orden.estado().name() != 'PENDIENTE'}"
-          class="text-muted small">Sin acciones</span>
-</td>
+```text
+GET    /api/productos
+GET    /api/productos/42
+POST   /api/productos
+PUT    /api/productos/42
+DELETE /api/productos/42
 ```
 
-### Coloreado de estados con `th:classappend`
+No diseñes URLs como `/crearProducto` o `/eliminarProducto?id=42`: el verbo ya expresa la acción.
 
-```html
-<span class="badge"
-      th:classappend="${orden.estado().name() == 'PENDIENTE'} ? 'bg-warning text-dark'
-                   : (${orden.estado().name() == 'RECIBIDA'} ? 'bg-success' : 'bg-secondary')"
-      th:text="${orden.estado()}"></span>
-```
+## 3. Contratos HTTP, `ResponseEntity` y DTO
 
----
+### Verbos
 
-## 8. API REST de Compras
+| Verbo | Uso |
+|---|---|
+| GET | Consultar sin modificar el estado |
+| POST | Crear un recurso |
+| PUT | Sustituir completamente los campos editables |
+| PATCH | Cambiar una parte o ejecutar una transición |
+| DELETE | Eliminar un recurso |
 
-### ProveedorRestController — CRUD completo con Swagger
+### Códigos principales
+
+| Código | Uso en el ERP |
+|---:|---|
+| 200 | Consulta o actualización correcta con cuerpo |
+| 201 | Recurso creado |
+| 204 | Borrado o éxito sin cuerpo |
+| 400 | Validación, enum o JSON incorrecto |
+| 404 | Recurso inexistente |
+| 409 | Duplicado o transición de estado imposible |
+| 422 | Petición válida pero stock insuficiente |
+
+`ResponseEntity<T>` controla estado y cuerpo:
 
 ```java
-@Tag(name = "Proveedores", description = "CRUD completo de proveedores — Módulo Compras")
+@PostMapping
+public ResponseEntity<ProductoDTO> crear(
+        @Valid @RequestBody ProductoRequestDTO request) {
+    ProductoDTO creado = productoService.crear(request);
+    return ResponseEntity
+            .status(HttpStatus.CREATED)
+            .body(creado);
+}
+
+@DeleteMapping("/{id}")
+public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+    productoService.eliminar(id);
+    return ResponseEntity.noContent().build();
+}
+```
+
+### DTO compartidos
+
+El formulario y la API usan los mismos DTO:
+
+```java
+public class ProductoRequestDTO {
+    @NotBlank
+    @Size(max = 50)
+    private String referencia;
+
+    @NotBlank
+    @Size(max = 150)
+    private String descripcion;
+
+    @NotNull @DecimalMin("0.00")
+    private BigDecimal precioVenta;
+
+    @NotNull @Min(0)
+    private Integer stock;
+}
+```
+
+Solo cambia el origen de los datos:
+
+```java
+// MVC
+@PostMapping("/nuevo")
+public String crear(
+        @Valid @ModelAttribute("productoForm") ProductoRequestDTO request,
+        BindingResult binding, RedirectAttributes redirect) { ... }
+
+// REST
+@PostMapping
+public ResponseEntity<ProductoDTO> crear(
+        @Valid @RequestBody ProductoRequestDTO request) { ... }
+```
+
+En MVC, `BindingResult` devuelve la plantilla con errores. En REST, la excepción de validación se transforma en `400` y JSON.
+
+## 4. Errores HTTP homogéneos
+
+Sin manejo central, cada endpoint puede responder de una forma distinta. Se crea un formato común:
+
+```java
+public record ApiError(
+        Instant timestamp,
+        int status,
+        String error,
+        String mensaje,
+        String path) {}
+
+public record ApiValidationError(
+        Instant timestamp,
+        int status,
+        String error,
+        String mensaje,
+        String path,
+        Map<String, String> campos) {}
+```
+
+Las excepciones de dominio se lanzan desde el servicio:
+
+```java
+if (pedido.getEstado() != EstadoPedido.BORRADOR) {
+    throw new TransicionEstadoException(
+            "Solo se puede confirmar un pedido BORRADOR");
+}
+```
+
+```java
+@Service
+@Transactional
+public class PedidoService {
+
+    public PedidoDTO confirmarPedido(Long id) {
+        Pedido pedido = obtenerEntidad(id);
+        validarTransicion(pedido);
+
+        // Primero comprobar todas las líneas.
+        for (LineaPedido linea : pedido.getLineas()) {
+            Producto producto = linea.getProducto();
+            if (producto.getStock() < linea.getCantidad()) {
+                throw new StockInsuficienteException(
+                    producto.getReferencia(),
+                    linea.getCantidad(),
+                    producto.getStock());
+            }
+        }
+
+        // Solo después se modifica el inventario.
+        for (LineaPedido linea : pedido.getLineas()) {
+            Producto producto = linea.getProducto();
+            producto.setStock(producto.getStock() - linea.getCantidad());
+        }
+        pedido.setEstado(EstadoPedido.CONFIRMADO);
+        return toDTO(pedidoRepository.save(pedido));
+    }
+}
+```
+
+La primera pasada evita un fallo parcial si la segunda línea no tiene stock. Además, `@Transactional` garantiza rollback ante cualquier excepción.
+
+### `@RestControllerAdvice`
+
+```java
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(RecursoNoEncontradoException.class)
+    public ResponseEntity<ApiError> noEncontrado(
+            RecursoNoEncontradoException ex, HttpServletRequest request) {
+        return error(HttpStatus.NOT_FOUND, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler({
+        EmailDuplicadoException.class,
+        ReferenciaDuplicadaException.class,
+        TransicionEstadoException.class
+    })
+    public ResponseEntity<ApiError> conflicto(
+            RuntimeException ex, HttpServletRequest request) {
+        return error(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(StockInsuficienteException.class)
+    public ResponseEntity<ApiError> stock(
+            StockInsuficienteException ex, HttpServletRequest request) {
+        return error(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiValidationError> validacion(
+            MethodArgumentNotValidException ex, HttpServletRequest request) {
+        Map<String, String> campos = new LinkedHashMap<>();
+        ex.getBindingResult().getFieldErrors().forEach(field ->
+            campos.put(field.getField(), field.getDefaultMessage()));
+
+        return ResponseEntity.badRequest().body(new ApiValidationError(
+            Instant.now(), 400, "VALIDATION_ERROR",
+            "Datos de entrada inválidos",
+            request.getRequestURI(), campos));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> jsonIncorrecto(
+            HttpMessageNotReadableException ex, HttpServletRequest request) {
+        return error(HttpStatus.BAD_REQUEST,
+            "JSON vacío, mal formado o con un valor no válido", request);
+    }
+
+    private ResponseEntity<ApiError> error(
+            HttpStatus status, String mensaje, HttpServletRequest request) {
+        return ResponseEntity.status(status).body(new ApiError(
+            Instant.now(), status.value(), status.name(),
+            mensaje, request.getRequestURI()));
+    }
+}
+```
+
+Ejemplo:
+
+```json
+{
+  "timestamp": "2027-02-01T10:00:00Z",
+  "status": 422,
+  "error": "UNPROCESSABLE_ENTITY",
+  "mensaje": "Stock insuficiente para PRD-001: solicitado 8, disponible 3",
+  "path": "/api/pedidos/14/confirmar"
+}
+```
+
+No uses el manejador REST para errores de formularios: MVC mantiene `BindingResult`, `rejectValue` y plantillas.
+
+## 5. Swagger/OpenAPI
+
+Añade SpringDoc:
+
+```xml
+<dependency>
+    <groupId>org.springdoc</groupId>
+    <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+</dependency>
+```
+
+Al iniciar:
+
+- Swagger UI: `http://localhost:9000/swagger-ui.html`
+- OpenAPI JSON: `http://localhost:9000/v3/api-docs`
+
+Documenta el recurso, la operación y resultados relevantes:
+
+```java
+@Tag(name = "Productos", description = "Catálogo y stock")
 @RestController
-@RequestMapping("/api/proveedores")
-public class ProveedorRestController {
+@RequestMapping("/api/productos")
+public class ProductoRestController {
 
-    // GET /api/proveedores
-    @Operation(summary = "Listar proveedores")
-    @GetMapping
-    public List<ProveedorDTO> listar() {
-        return proveedorService.listarTodos();
-    }
-
-    // GET /api/proveedores/{id}
-    @Operation(summary = "Obtener proveedor por ID")
-    @ApiResponse(responseCode = "404", description = "Proveedor no encontrado")
-    @GetMapping("/{id}")
-    public ResponseEntity<ProveedorDTO> buscarPorId(@PathVariable Long id) {
-        return ResponseEntity.ok(proveedorService.buscarPorId(id));
-    }
-
-    // POST /api/proveedores
-    @Operation(summary = "Crear nuevo proveedor")
-    @ApiResponse(responseCode = "201", description = "Proveedor creado")
-    @ApiResponse(responseCode = "409", description = "Email ya registrado")
-    @PostMapping
-    public ResponseEntity<ProveedorDTO> crear(
-            @Valid @RequestBody ProveedorRequestDTO request) {
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(proveedorService.crear(request));
-    }
-
-    // PUT /api/proveedores/{id}
-    @Operation(summary = "Actualizar proveedor completo")
+    @Operation(
+        summary = "Actualizar un producto",
+        description = "Sustituye los campos editables del producto"
+    )
+    @ApiResponse(responseCode = "200", description = "Producto actualizado")
+    @ApiResponse(responseCode = "400", description = "Datos inválidos")
+    @ApiResponse(responseCode = "404", description = "Producto inexistente")
+    @ApiResponse(responseCode = "409", description = "Referencia duplicada")
     @PutMapping("/{id}")
-    public ResponseEntity<ProveedorDTO> actualizar(
+    public ProductoDTO actualizar(
             @PathVariable Long id,
-            @Valid @RequestBody ProveedorRequestDTO request) {
-        return ResponseEntity.ok(proveedorService.actualizar(id, request));
+            @Valid @RequestBody ProductoRequestDTO request) {
+        return productoService.actualizar(id, request);
+    }
+}
+```
+
+La salida automática ayuda a explorar la API, pero el contrato también se debe probar: no basta con que Swagger liste rutas.
+
+## 6. API de clientes, productos y proveedores
+
+### Clientes
+
+```java
+@Tag(name = "Clientes")
+@RestController
+@RequestMapping("/api/clientes")
+public class ClienteRestController {
+
+    private final ClienteService clienteService;
+
+    @GetMapping
+    public List<ClienteDTO> listar(
+            @RequestParam(required = false) TipoCliente tipo) {
+        return tipo == null
+                ? clienteService.listarTodos()
+                : clienteService.listarPorTipo(tipo);
     }
 
-    // DELETE /api/proveedores/{id}
-    @Operation(summary = "Eliminar proveedor")
-    @ApiResponse(responseCode = "204", description = "Proveedor eliminado")
+    @GetMapping("/{id}")
+    public ClienteDTO buscar(@PathVariable Long id) {
+        return clienteService.buscarPorId(id);
+    }
+
+    @PostMapping
+    public ResponseEntity<ClienteDTO> crear(
+            @Valid @RequestBody ClienteRequestDTO request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(clienteService.crear(request));
+    }
+
+    @PutMapping("/{id}")
+    public ClienteDTO actualizar(
+            @PathVariable Long id,
+            @Valid @RequestBody ClienteRequestDTO request) {
+        return clienteService.actualizar(id, request);
+    }
+
+    @PatchMapping("/{id}/tipo")
+    public ClienteDTO cambiarTipo(
+            @PathVariable Long id,
+            @Valid @RequestBody TipoClienteRequestDTO request) {
+        return clienteService.cambiarTipo(id, request.tipoCliente());
+    }
+
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> eliminar(@PathVariable Long id) {
-        proveedorService.eliminar(id);
+        clienteService.eliminar(id);
         return ResponseEntity.noContent().build();
     }
 }
 ```
 
-### OrdenCompraRestController — crear y marcar como recibida
+```java
+public record TipoClienteRequestDTO(@NotNull TipoCliente tipoCliente) {}
+```
+
+Usar un record con enum produce `400` ante un valor inválido, en lugar de dejar entrar una cadena arbitraria.
+
+### Productos
+
+El CRUD repite la misma forma y delega en `ProductoService`: listar, buscar, crear, actualizar y borrar. Las operaciones de stock **no** se añaden aquí como PUT manual; deben ocurrir dentro de pedidos y órdenes, con contexto transaccional.
+
+### Proveedores
 
 ```java
-@Tag(name = "Órdenes de Compra", description = "Gestión de órdenes de compra")
+@GetMapping
+public List<ProveedorDTO> listar() {
+    return proveedorService.listarTodos();
+}
+
+@GetMapping("/{id}")
+public ProveedorDTO buscar(@PathVariable Long id) {
+    return proveedorService.buscarPorId(id);
+}
+
+@PostMapping
+public ResponseEntity<ProveedorDTO> crear(
+        @Valid @RequestBody ProveedorRequestDTO request) {
+    return ResponseEntity.status(HttpStatus.CREATED)
+            .body(proveedorService.crear(request));
+}
+
+@PutMapping("/{id}")
+public ProveedorDTO actualizar(
+        @PathVariable Long id,
+        @Valid @RequestBody ProveedorRequestDTO request) {
+    return proveedorService.actualizar(id, request);
+}
+
+@DeleteMapping("/{id}")
+public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+    proveedorService.eliminar(id);
+    return ResponseEntity.noContent().build();
+}
+```
+
+## 7. API de ventas y compras
+
+### Pedidos de venta
+
+```java
+@Tag(name = "Pedidos", description = "Ciclo de venta")
+@RestController
+@RequestMapping("/api/pedidos")
+public class PedidoRestController {
+
+    @GetMapping
+    public List<PedidoDTO> listar() {
+        return pedidoService.listarTodos();
+    }
+
+    @GetMapping("/{id}")
+    public PedidoDTO buscar(@PathVariable Long id) {
+        return pedidoService.buscarPorId(id);
+    }
+
+    @PostMapping
+    public ResponseEntity<PedidoDTO> crear(
+            @Valid @RequestBody PedidoRequestDTO request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pedidoService.crear(request));
+    }
+
+    @PatchMapping("/{id}/confirmar")
+    public PedidoDTO confirmar(@PathVariable Long id) {
+        return pedidoService.confirmarPedido(id);
+    }
+
+    @PatchMapping("/{id}/cancelar")
+    public PedidoDTO cancelar(@PathVariable Long id) {
+        return pedidoService.cancelarPedido(id);
+    }
+}
+```
+
+### Órdenes de compra
+
+```java
+public record OrdenCompraRequestDTO(
+        @NotNull Long proveedorId,
+        @NotEmpty List<LineaOrdenCompraRequestDTO> lineas,
+        @Size(max = 500) String notas) {
+
+    public record LineaOrdenCompraRequestDTO(
+            @NotNull Long productoId,
+            @NotNull @Min(1) Integer cantidad,
+            @NotNull @DecimalMin("0.01") BigDecimal precioUnitario) {}
+}
+```
+
+```java
+@Tag(name = "Órdenes de compra")
 @RestController
 @RequestMapping("/api/ordenes-compra")
 public class OrdenCompraRestController {
 
-    // GET /api/ordenes-compra
-    @Operation(summary = "Listar órdenes de compra")
     @GetMapping
     public List<OrdenCompraDTO> listar() {
         return ordenCompraService.listarTodas();
     }
 
-    // GET /api/ordenes-compra/{id}
-    @Operation(summary = "Obtener orden por ID")
-    @GetMapping("/{id}")
-    public ResponseEntity<OrdenCompraDTO> buscarPorId(@PathVariable Long id) {
-        return ResponseEntity.ok(ordenCompraService.buscarPorId(id));
-    }
-
-    // POST /api/ordenes-compra
-    @Operation(summary = "Crear nueva orden de compra",
-               description = "Crea una orden en estado PENDIENTE con sus líneas")
-    @ApiResponse(responseCode = "201", description = "Orden creada")
     @PostMapping
     public ResponseEntity<OrdenCompraDTO> crear(
             @Valid @RequestBody OrdenCompraRequestDTO request) {
@@ -705,44 +571,29 @@ public class OrdenCompraRestController {
                 .body(ordenCompraService.crear(request));
     }
 
-    // PATCH /api/ordenes-compra/{id}/recibir
-    @Operation(summary = "Marcar orden como RECIBIDA",
-               description = "Cambia estado a RECIBIDA e incrementa stock. HTTP 409 si ya cancelada.")
-    @ApiResponse(responseCode = "200", description = "Orden recibida, stock actualizado")
-    @ApiResponse(responseCode = "409", description = "Orden ya cancelada o ya recibida")
     @PatchMapping("/{id}/recibir")
-    public ResponseEntity<OrdenCompraDTO> recibirOrden(@PathVariable Long id) {
-        return ResponseEntity.ok(ordenCompraService.recibirOrden(id));
+    public OrdenCompraDTO recibir(@PathVariable Long id) {
+        return ordenCompraService.recibirOrden(id);
     }
 }
 ```
 
-### OrdenCompraRequestDTO
+La simetría comercial es:
 
-```java
-public record OrdenCompraRequestDTO(
-    @NotNull Long proveedorId,
-    @NotEmpty List<LineaOrdenCompraRequestDTO> lineas,
-    String notas
-) {
-    public record LineaOrdenCompraRequestDTO(
-        @NotNull Long productoId,
-        @NotNull @Min(1) Integer cantidad,
-        @NotNull @DecimalMin("0.01") BigDecimal precioUnitario
-    ) {}
-}
-```
+| Operación | Stock |
+|---|---|
+| Confirmar venta | disminuye |
+| Recibir compra | aumenta |
+| Reintentar una transición cerrada | no cambia nada y devuelve 409 |
 
-### Prueba con Postman — crear una orden
+Ejemplo de prueba:
 
 ```json
-POST http://localhost:9000/api/ordenes-compra
-Authorization: Bearer <token>
-Content-Type: application/json
+POST /api/ordenes-compra
 
 {
   "proveedorId": 1,
-  "notas": "Reposición mensual de material",
+  "notas": "Reposición mensual",
   "lineas": [
     { "productoId": 1, "cantidad": 50, "precioUnitario": 8.50 },
     { "productoId": 3, "cantidad": 20, "precioUnitario": 25.00 }
@@ -750,569 +601,652 @@ Content-Type: application/json
 }
 ```
 
----
+Antes de añadir seguridad, Swagger, curl y Postman prueban libremente la API. No se añaden roles, filtros o `sec:authorize` a Compras y Ventas en esta fase.
 
-## 9. 🎯 PAUSA: Aquí puedes completar el **Reto 7**
+## 8. 🎯 Reto 6 — API REST y Swagger
 
-> Con los conceptos de esta sección ya tienes todo lo necesario para completar el **[Reto 7 — Las Compras](/sge/retos/reto7)**.
+Partiendo de `erpbalmis_5`, expón los cinco recursos y guarda el resultado como `erpbalmis_6`.
 
----
+> **[Ir al Reto 6 — API REST y Swagger](/sge/retos/reto6)**
 
-## 10. Dashboard de KPIs
-
-El Dashboard agrega indicadores clave de todos los módulos en una sola vista. Es el escaparate del ERP Balmis: el alumno puede ver de un vistazo el estado del negocio.
-
-### DashboardService — agregación multi-módulo
-
-```java
-@Service
-@Transactional(readOnly = true)
-public class DashboardService {
-
-    private final ClienteRepository clienteRepository;
-    private final PedidoRepository pedidoRepository;
-    private final ProductoRepository productoRepository;
-    private final ProveedorRepository proveedorRepository;
-    private final EmpleadoRepository empleadoRepository;
-
-    @Value("${erp.dashboard.umbral-stock-bajo:10}")
-    private int umbralStockBajo;
-
-    public DashboardDTO obtenerKpis() {
-        // Clientes por tipo
-        long clientesActivos    = clienteRepository.findByTipoCliente(TipoCliente.ACTIVO).size();
-        long clientesProspectos = clienteRepository.findByTipoCliente(TipoCliente.PROSPECTO).size();
-        long clientesInactivos  = clienteRepository.findByTipoCliente(TipoCliente.INACTIVO).size();
-
-        // Pedidos agrupados por estado
-        Map<EstadoPedido, Long> pedidosPorEstado = pedidoRepository.findAll()
-                .stream()
-                .collect(Collectors.groupingBy(Pedido::getEstado, Collectors.counting()));
-
-        // Total facturado (pedidos en estado FACTURADO)
-        BigDecimal totalFacturado = pedidoRepository.sumTotalFacturado();
-        if (totalFacturado == null) totalFacturado = BigDecimal.ZERO;
-
-        // Productos con stock bajo (umbral configurable)
-        List<ProductoDTO> productosStockBajo = productoRepository
-                .findProductosConStockBajo(umbralStockBajo)
-                .stream().map(this::toProductoDTO).toList();
-
-        return new DashboardDTO(
-                clientesActivos, clientesProspectos, clientesInactivos,
-                clienteRepository.count(),
-                pedidosPorEstado,
-                pedidoRepository.count(),
-                totalFacturado,
-                productoRepository.count(),
-                productosStockBajo,
-                umbralStockBajo,
-                proveedorRepository.count(),
-                empleadoRepository.count()
-        );
-    }
-}
-```
-
-### Consulta personalizada en PedidoRepository
-
-```java
-public interface PedidoRepository extends JpaRepository<Pedido, Long> {
-
-    // Suma el total de los pedidos facturados
-    @Query("SELECT COALESCE(SUM(p.total), 0) FROM Pedido p WHERE p.estado = 'FACTURADO'")
-    BigDecimal sumTotalFacturado();
-}
-
-public interface ProductoRepository extends JpaRepository<Producto, Long> {
-
-    // Productos cuyo stock está por debajo del umbral
-    @Query("SELECT p FROM Producto p WHERE p.stock < :umbral AND p.activo = true")
-    List<Producto> findProductosConStockBajo(@Param("umbral") int umbral);
-}
-```
-
-### DashboardDTO — record con todos los KPIs
-
-```java
-public record DashboardDTO(
-    long clientesActivos,
-    long clientesProspectos,
-    long clientesInactivos,
-    long totalClientes,
-    Map<EstadoPedido, Long> pedidosPorEstado,
-    long totalPedidos,
-    BigDecimal totalFacturado,
-    long totalProductos,
-    List<ProductoDTO> productosStockBajo,
-    int umbralStockBajo,
-    long totalProveedores,
-    long totalEmpleados
-) {}
-```
-
-### DashboardController
-
-```java
-@Controller
-@RequestMapping("/dashboard")
-public class DashboardController {
-
-    private final DashboardService dashboardService;
-
-    @GetMapping
-    public String dashboard(Model model) {
-        model.addAttribute("kpis", dashboardService.obtenerKpis());
-        return "dashboard/index";
-    }
-}
-```
-
-### Vista `dashboard/index.html` — tarjetas de KPIs
-
-```html
-<!-- Fila de KPIs de Clientes -->
-<div class="row g-3 mb-4">
-    <div class="col-md-3">
-        <div class="card text-center h-100 border-0 shadow-sm">
-            <div class="card-body py-3">
-                <p class="text-muted small mb-1">Total clientes</p>
-                <p class="display-6 fw-bold text-dark mb-0"
-                   th:text="${kpis.totalClientes()}">0</p>
-            </div>
-        </div>
-    </div>
-    <div class="col-md-3">
-        <div class="card text-center h-100 border-0 shadow-sm">
-            <div class="card-body py-3">
-                <p class="text-muted small mb-1">Activos</p>
-                <p class="display-6 fw-bold text-success mb-0"
-                   th:text="${kpis.clientesActivos()}">0</p>
-            </div>
-        </div>
-    </div>
-    <!-- ... más tarjetas -->
-</div>
-
-<!-- Total facturado -->
-<div class="col-md-3">
-    <div class="card text-center h-100 border-0 shadow-sm">
-        <div class="card-body py-3">
-            <p class="text-muted small mb-1">Total facturado</p>
-            <p class="display-6 fw-bold text-success mb-0">
-                <span th:text="${#numbers.formatDecimal(kpis.totalFacturado(), 1, 2)}">0,00</span>
-                <small class="fs-6">€</small>
-            </p>
-        </div>
-    </div>
-</div>
-
-<!-- Productos con stock bajo -->
-<table class="table table-sm" th:if="${not #lists.isEmpty(kpis.productosStockBajo())}">
-    <thead><tr><th>Referencia</th><th>Descripción</th><th>Stock</th></tr></thead>
-    <tbody>
-        <tr th:each="prod : ${kpis.productosStockBajo()}">
-            <td th:text="${prod.referencia()}"></td>
-            <td th:text="${prod.descripcion()}"></td>
-            <td>
-                <span class="badge bg-danger"
-                      th:text="${prod.stock()} + ' uds.'"></span>
-            </td>
-        </tr>
-    </tbody>
-</table>
-```
-
-### Configuración del umbral en `application.properties`
-
-```properties
-# Dashboard — umbral de stock bajo (por defecto 10 unidades)
-erp.dashboard.umbral-stock-bajo=10
-```
-
-> El uso de `@Value("${erp.dashboard.umbral-stock-bajo:10}")` con valor por defecto `:10` hace que el umbral sea configurable sin romper la app si la propiedad no está definida.
+Debe incluir DTO compartidos, errores 400/404/409/422, pruebas de stock, transacciones, Swagger y controladores sin lógica duplicada.
 
 ---
 
-## 11. Módulo RRHH — Empleado vinculado a Usuario
+## 9. Empleados y Usuarios: dos conceptos distintos
 
-La entidad `Empleado` tiene una relación opcional `ManyToOne` con `Usuario`. Esta relación permite vincular el empleado con su cuenta de acceso al sistema, pero **no es obligatoria**: puede existir un empleado sin cuenta de usuario (ej. un empleado que no usa el sistema) y un usuario sin empleado (ej. una cuenta técnica de administrador).
+Una persona del inventario laboral no es necesariamente una cuenta técnica del sistema:
+
+| Concepto | Responsabilidad |
+|---|---|
+| `Empleado` | número, nombre, email laboral, cargo, departamento, alta |
+| `Usuario` | username, password, rol y estado de cuenta |
+
+Puede existir:
+
+- un empleado sin acceso al ERP;
+- una cuenta técnica o de administración sin ficha laboral;
+- un empleado vinculado a una única cuenta.
+
+```text
+Empleado 0..1 ───── 0..1 Usuario
+```
+
+Esta separación evita añadir `username` y `password` al modelo laboral solo para cubrir una necesidad de autenticación futura.
+
+## 10. Relación uno a uno opcional
+
+### `Empleado`
 
 ```java
 @Entity
-@Table(name = "empleados")
+@Table(name = "empleados", uniqueConstraints = {
+    @UniqueConstraint(name = "uk_empleado_email", columnNames = "email"),
+    @UniqueConstraint(name = "uk_empleado_usuario", columnNames = "usuario_id")
+})
 public class Empleado {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(nullable = false, unique = true)
-    private String numeroEmpleado;     // "EMP001"
+    @NotBlank
+    @Column(name = "numero_empleado", nullable = false, unique = true)
+    private String numeroEmpleado;
 
-    @Column(nullable = false)
-    private String nombre;
+    @NotBlank private String nombre;
+    @NotBlank private String apellidos;
+    @NotBlank @Email @Column(nullable = false) private String email;
+    @NotBlank private String cargo;
+    @NotBlank private String departamento;
 
-    @Column(nullable = false)
-    private String apellidos;
-
-    @Column(nullable = false)
-    private String cargo;
-
-    @Column(nullable = false)
-    private String departamento;
-
-    @Column(nullable = false, unique = true)
-    private String email;
-
+    @NotNull
     private LocalDate fechaIncorporacion;
-    private Boolean activo;
 
-    // Relación opcional: el empleado puede tener una cuenta de usuario
-    @ManyToOne(fetch = FetchType.LAZY)
-    @JoinColumn(name = "usuario_id")
+    @Column(nullable = false)
+    private boolean activo = true;
+
+    @OneToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "usuario_id", unique = true)
     private Usuario usuario;
-
-    // getters/setters
 }
 ```
 
-### Diferencia de diseño respecto a Cliente/Proveedor
+No se usa `ManyToOne`: esa cardinalidad permitiría que varios empleados compartieran el mismo `Usuario`.
 
-| Entidad | Relación externa | ¿Obligatoria? |
-|---|---|---|
-| `Cliente` | Sin relación a otras entidades del sistema | — |
-| `Proveedor` | Sin relación a otras entidades del sistema | — |
-| `Empleado` | `ManyToOne` → `Usuario` | **Opcional** (puede ser `null`) |
+### `Usuario`
+
+```java
+@Entity
+@Table(name = "usuarios")
+public class Usuario {
+
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+
+    @NotBlank
+    @Column(nullable = false, unique = true)
+    private String username;
+
+    @NotBlank
+    @Column(nullable = false)
+    private String password;
+
+    @NotNull
+    @Enumerated(EnumType.STRING)
+    private RolUsuario rol;
+
+    private boolean activo = true;
+
+    @OneToOne(mappedBy = "usuario", fetch = FetchType.LAZY)
+    private Empleado empleado;
+}
+```
+
+```java
+public enum RolUsuario {
+    ADMIN, MANAGER, EMPLEADO
+}
+```
+
+En el Reto 7 el modelo dispone del campo password, pero no configura Spring Security todavía. Los valores temporales no se usan para autenticar y nunca se muestran.
+
+## 11. DTO, validación y servicio transaccional
+
+La petición contiene datos laborales y opcionalmente datos de acceso:
+
+```java
+public class EmpleadoRequestDTO {
+    @NotBlank private String numeroEmpleado;
+    @NotBlank private String nombre;
+    @NotBlank private String apellidos;
+    @NotBlank @Email private String email;
+    @NotBlank private String cargo;
+    @NotBlank private String departamento;
+    @NotNull @PastOrPresent private LocalDate fechaIncorporacion;
+    private boolean activo = true;
+
+    private Long usuarioId;       // cuenta existente
+    private String username;      // cuenta nueva
+    @Size(min = 8, max = 100)
+    private String password;
+    private RolUsuario rol = RolUsuario.EMPLEADO;
+    private boolean usuarioActivo = true;
+}
+```
+
+La salida nunca expone password:
+
+```java
+public record EmpleadoDTO(
+        Long id,
+        String numeroEmpleado,
+        String nombre,
+        String apellidos,
+        String email,
+        String cargo,
+        String departamento,
+        LocalDate fechaIncorporacion,
+        boolean activo,
+        Long usuarioId,
+        String usuarioUsername,
+        RolUsuario usuarioRol) {}
+```
+
+### Operación conjunta
+
+```java
+@Transactional
+public EmpleadoDTO crear(EmpleadoRequestDTO request) {
+    validarNumeroYEmail(request, null);
+
+    Usuario usuario = resolverCuenta(request, null);
+    Empleado empleado = new Empleado();
+    aplicarDatosLaborales(empleado, request);
+    empleado.setUsuario(usuario);
+    if (usuario != null) {
+        usuario.setEmpleado(empleado);
+    }
+
+    return toDTO(empleadoRepository.save(empleado));
+}
+```
+
+`resolverCuenta()` debe aplicar estas reglas:
+
+1. `usuarioId` y `username` nuevo no pueden aparecer simultáneamente.
+2. Una cuenta existente debe estar libre.
+3. Un username nuevo debe ser único.
+4. Una cuenta nueva exige password.
+5. Si falla la ficha o la cuenta, se hace rollback de ambas.
+
+```java
+private Usuario resolverCuenta(
+        EmpleadoRequestDTO request, Usuario usuarioActual) {
+    boolean existente = request.getUsuarioId() != null;
+    boolean nueva = request.getUsername() != null
+            && !request.getUsername().isBlank();
+
+    if (existente && nueva) {
+        throw new DatosIncoherentesException(
+                "Selecciona una cuenta existente o crea una nueva");
+    }
+
+    if (existente) {
+        Usuario usuario = usuarioRepository.findById(request.getUsuarioId())
+                .orElseThrow(() -> new RecursoNoEncontradoException(
+                        "Usuario", request.getUsuarioId()));
+        if (usuario.getEmpleado() != null
+                && (usuarioActual == null
+                    || !usuario.getId().equals(usuarioActual.getId()))) {
+            throw new ConflictoNegocioException(
+                    "La cuenta ya está vinculada");
+        }
+        return usuario;
+    }
+
+    if (nueva) {
+        if (usuarioRepository.existsByUsername(request.getUsername())) {
+            throw new ConflictoNegocioException("El username ya existe");
+        }
+        if (request.getPassword() == null
+                || request.getPassword().length() < 8) {
+            throw new DatosIncoherentesException(
+                    "La cuenta necesita una contraseña inicial");
+        }
+        Usuario usuario = new Usuario();
+        usuario.setUsername(request.getUsername());
+        usuario.setPassword(request.getPassword());
+        usuario.setRol(request.getRol());
+        usuario.setActivo(request.isUsuarioActivo());
+        return usuarioRepository.save(usuario);
+    }
+    return null;
+}
+```
+
+En edición, `usuarioActual` es la cuenta que ya posee la ficha; permite conservarla sin considerarla duplicada. Al reemplazarla o desvincularla, se debe poner a `null` el lado inverso de la cuenta anterior en memoria.
+
+## 12. CRUD MVC conjunto
+
+El formulario separa visualmente:
+
+```text
+Datos laborales
+  número, nombre, apellidos, email, cargo, departamento, incorporación, estado
+
+Cuenta opcional
+  [sin cuenta] o cuenta existente
+  --- o cuenta nueva ---
+  username, contraseña inicial, rol, activa
+```
+
+Selector de cuentas disponibles:
+
+```html
+<select class="form-select" th:field="*{usuarioId}">
+    <option value="">— Sin cuenta vinculada —</option>
+    <option th:each="usuario : ${usuariosDisponibles}"
+            th:value="${usuario.id}"
+            th:text="${usuario.username} + ' (' + ${usuario.rol} + ')'">
+    </option>
+</select>
+```
+
+El controlador mantiene el patrón MVC ya aprendido:
+
+```java
+@PostMapping("/nuevo")
+public String crear(
+        @Valid @ModelAttribute("empleadoForm") EmpleadoRequestDTO form,
+        BindingResult binding,
+        Model model,
+        RedirectAttributes redirect) {
+
+    if (binding.hasErrors()) {
+        cargarOpciones(model);
+        return "empleados/formulario";
+    }
+    try {
+        empleadoService.crear(form);
+        redirect.addFlashAttribute(
+                "mensajeExito", "Empleado creado correctamente");
+        return "redirect:/empleados";
+    } catch (ConflictoNegocioException ex) {
+        binding.reject("cuentaInvalida", ex.getMessage());
+        cargarOpciones(model);
+        return "empleados/formulario";
+    }
+}
+```
+
+En edición no se recupera ni se rellena el campo password. El cambio de contraseña será una operación específica en Seguridad, no una reescritura accidental desde el formulario.
+
+## 13. 🎯 Reto 7 — Empleados y Usuarios
+
+Partiendo de `erpbalmis_6`, crea el modelo, el servicio transaccional y el CRUD MVC; guarda el resultado como `erpbalmis_7`.
+
+> **[Ir al Reto 7 — Empleados y Usuarios](/sge/retos/reto7)**
+
+No configures todavía Spring Security, JWT, login o `sec:authorize`.
 
 ---
 
-## 12. EmpleadoService — CRUD con usuario opcional
+## 14. Seguridad: autenticación y autorización
+
+Solo después de existir `Usuario` se puede autenticar:
+
+- **Autenticación:** comprobar quién es una persona (`admin`, por ejemplo).
+- **Autorización:** decidir si esa identidad puede realizar una operación.
+
+Las contraseñas, roles y estado activo pertenecen a `Usuario`. `Empleado` solo aporta el contexto laboral y puede existir sin cuenta.
+
+La aplicación necesita políticas distintas:
+
+```text
+/api/** → JWT → sin sesión
+/**     → cookie + sesión HTTP → formulario /login
+```
+
+Ambas:
+
+- consultan el mismo `UsuarioRepository`;
+- usan el mismo `PasswordEncoder`;
+- usan los mismos roles;
+- rechazan cuentas inactivas.
+
+## 15. Usuarios, BCrypt y `UserDetailsService`
+
+### BCrypt
+
+Nunca guardes un hash determinista como MD5/SHA-256 ni texto claro. BCrypt añade un salt y un coste adaptativo:
+
+```java
+@Bean
+public PasswordEncoder passwordEncoder() {
+    return new BCryptPasswordEncoder(12);
+}
+```
+
+```java
+usuario.setPassword(passwordEncoder.encode(request.getPassword()));
+```
+
+Las comprobaciones usan:
+
+```java
+passwordEncoder.matches(passwordRecibida, hashGuardado);
+```
+
+Spring Security llama internamente a esa operación; no la hagas manualmente dentro del controlador.
+
+### `UserDetailsService`
 
 ```java
 @Service
-@Transactional(readOnly = true)
-public class EmpleadoService {
+public class UserDetailsServiceImpl implements UserDetailsService {
 
-    private final EmpleadoRepository empleadoRepository;
     private final UsuarioRepository usuarioRepository;
 
-    public List<EmpleadoDTO> listarTodos() {
-        return empleadoRepository.findAll().stream()
-                .map(this::toDTO).toList();
-    }
+    @Override
+    public UserDetails loadUserByUsername(String username) {
+        Usuario usuario = usuarioRepository.findByUsername(username)
+                .orElseThrow(() ->
+                    new UsernameNotFoundException("Usuario no encontrado"));
 
-    public EmpleadoDTO buscarPorId(Long id) {
-        return toDTO(obtenerEntidad(id));
-    }
-
-    // Devuelve todos los usuarios para el <select> del formulario
-    public List<Usuario> listarUsuariosDisponibles() {
-        return usuarioRepository.findAll();
-    }
-
-    @Transactional
-    public EmpleadoDTO crear(EmpleadoRequestDTO request) {
-        validarEmailUnico(request.getEmail(), null);
-        Empleado empleado = new Empleado();
-        aplicarCambios(empleado, request);
-        empleado.setFechaIncorporacion(
-                request.getFechaIncorporacion() != null
-                        ? request.getFechaIncorporacion()
-                        : LocalDate.now());
-        empleado.setActivo(true);
-        return toDTO(empleadoRepository.save(empleado));
-    }
-
-    @Transactional
-    public EmpleadoDTO actualizar(Long id, EmpleadoRequestDTO request) {
-        Empleado empleado = obtenerEntidad(id);
-        validarEmailUnico(request.getEmail(), id);
-        aplicarCambios(empleado, request);
-        return toDTO(empleadoRepository.save(empleado));
-    }
-
-    @Transactional
-    public void eliminar(Long id) {
-        if (!empleadoRepository.existsById(id)) {
-            throw new RecursoNoEncontradoException("Empleado", id);
-        }
-        empleadoRepository.deleteById(id);
-    }
-
-    // ── Helpers ───────────────────────────────────────────────────────────────
-
-    private void aplicarCambios(Empleado e, EmpleadoRequestDTO r) {
-        e.setNumeroEmpleado(r.getNumeroEmpleado());
-        e.setNombre(r.getNombre());
-        e.setApellidos(r.getApellidos());
-        e.setCargo(r.getCargo());
-        e.setDepartamento(r.getDepartamento());
-        e.setEmail(r.getEmail());
-        if (r.getFechaIncorporacion() != null) {
-            e.setFechaIncorporacion(r.getFechaIncorporacion());
-        }
-        if (r.getActivo() != null) {
-            e.setActivo(r.getActivo());
-        }
-        // Vincular usuario (opcional)
-        if (r.getUsuarioId() != null) {
-            Usuario usuario = usuarioRepository.findById(r.getUsuarioId())
-                    .orElseThrow(() -> new RecursoNoEncontradoException("Usuario", r.getUsuarioId()));
-            e.setUsuario(usuario);
-        } else {
-            e.setUsuario(null);  // desvincula si se envía null
-        }
-    }
-
-    private EmpleadoDTO toDTO(Empleado e) {
-        return new EmpleadoDTO(
-                e.getId(), e.getNumeroEmpleado(), e.getNombre(), e.getApellidos(),
-                e.getCargo(), e.getDepartamento(), e.getEmail(),
-                e.getFechaIncorporacion(), e.getActivo(),
-                e.getUsuario() != null ? e.getUsuario().getId() : null,
-                e.getUsuario() != null ? e.getUsuario().getUsername() : null
-        );
+        return User.withUsername(usuario.getUsername())
+                .password(usuario.getPassword())
+                .roles(usuario.getRol().name())
+                .disabled(!usuario.isActivo())
+                .build();
     }
 }
 ```
 
----
+`.roles("MANAGER")` crea la autoridad `ROLE_MANAGER`. En expresiones se usa `hasRole('MANAGER')`.
 
-## 13. EmpleadoController — CRUD completo MVC con detalle
+## 16. Seguridad MVC con sesión HTTP
 
-`EmpleadoController` añade un endpoint `GET /empleados/{id}` para ver el detalle del empleado con su usuario vinculado:
+Spring Security mantiene el principal autenticado en una `HttpSession`. El formulario:
+
+```html
+<form th:action="@{/login}" method="post">
+    <input type="text" name="username" autocomplete="username" required>
+    <input type="password" name="password"
+           autocomplete="current-password" required>
+    <button type="submit">Entrar</button>
+</form>
+```
+
+`th:action` permite a Thymeleaf insertar el token CSRF. Por la misma razón, logout es un `POST`:
+
+```html
+<form th:action="@{/logout}" method="post">
+    <button type="submit">Cerrar sesión</button>
+</form>
+```
+
+Cadena web:
 
 ```java
-@Controller
-@RequestMapping("/empleados")
-public class EmpleadoController {
+http
+    .authorizeHttpRequests(auth -> auth
+        .requestMatchers("/login", "/css/**", "/js/**", "/images/**").permitAll()
+        .requestMatchers("/empleados/**")
+            .hasAnyRole("ADMIN", "MANAGER")
+        .requestMatchers(HttpMethod.POST, "/**")
+            .hasAnyRole("ADMIN", "MANAGER")
+        .anyRequest().authenticated()
+    )
+    .formLogin(form -> form
+        .loginPage("/login")
+        .defaultSuccessUrl("/", true))
+    .logout(logout -> logout
+        .logoutSuccessUrl("/login?logout"));
+```
 
-    // ── Listado ──────────────────────────────────────────────────────────────
+Esta muestra simplificada necesita ajustarse al contrato real: borrado solo ADMIN y operaciones GET accesibles a cualquier autenticado.
 
-    @GetMapping
-    public String lista(Model model) {
-        model.addAttribute("empleados", empleadoService.listarTodos());
-        return "empleados/lista";
+## 17. JWT para la API
+
+Un JWT firmado contiene al menos:
+
+```text
+Header: algoritmo
+Payload: subject(username), roles, issuedAt, expiration
+Signature: HMAC con clave del servidor
+```
+
+### Generación
+
+```java
+public String generarToken(UserDetails user) {
+    Date ahora = new Date();
+    return Jwts.builder()
+            .subject(user.getUsername())
+            .claim("roles", user.getAuthorities().stream()
+                    .map(GrantedAuthority::getAuthority).toList())
+            .issuedAt(ahora)
+            .expiration(new Date(ahora.getTime() + expirationMs))
+            .signWith(signingKey)
+            .compact();
+}
+```
+
+La clave se carga desde el entorno, no desde una cadena pública del repositorio:
+
+```properties
+jwt.secret-base64=${JWT_SECRET_BASE64}
+jwt.expiration-ms=3600000
+```
+
+### Login de API
+
+```java
+@PostMapping("/login")
+public ResponseEntity<TokenResponseDTO> login(
+        @Valid @RequestBody LoginRequestDTO request) {
+    Authentication authentication = authenticationManager.authenticate(
+        new UsernamePasswordAuthenticationToken(
+            request.username(), request.password()));
+
+    UserDetails user = (UserDetails) authentication.getPrincipal();
+    return ResponseEntity.ok(
+        new TokenResponseDTO(jwtUtil.generarToken(user), "Bearer"));
+}
+```
+
+### Filtro
+
+```java
+String header = request.getHeader(HttpHeaders.AUTHORIZATION);
+if (header != null && header.startsWith("Bearer ")) {
+    String token = header.substring(7);
+    String username = jwtUtil.extraerUsername(token);
+    UserDetails user = userDetailsService.loadUserByUsername(username);
+
+    if (jwtUtil.validar(token, user)
+            && SecurityContextHolder.getContext()
+                .getAuthentication() == null) {
+        UsernamePasswordAuthenticationToken authentication =
+            new UsernamePasswordAuthenticationToken(
+                user, null, user.getAuthorities());
+        SecurityContextHolder.getContext()
+                .setAuthentication(authentication);
+    }
+}
+chain.doFilter(request, response);
+```
+
+El filtro debe capturar firma inválida/expirada y devolver JSON `401`, no propagar `500`. Un usuario autenticado sin autoridad suficiente obtiene `403`.
+
+## 18. Dos cadenas de seguridad
+
+```java
+@Configuration
+@EnableWebSecurity
+@EnableMethodSecurity
+public class SecurityConfig {
+
+    @Bean
+    @Order(1)
+    SecurityFilterChain api(HttpSecurity http, JwtAuthFilter jwtFilter)
+            throws Exception {
+        http.securityMatcher("/api/**")
+            .csrf(AbstractHttpConfigurer::disable)
+            .sessionManagement(s ->
+                s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+            .authorizeHttpRequests(auth -> auth
+                .requestMatchers("/api/auth/login").permitAll()
+                .requestMatchers(HttpMethod.DELETE, "/api/**").hasRole("ADMIN")
+                .requestMatchers(
+                    HttpMethod.POST, "/api/**").hasAnyRole("ADMIN", "MANAGER")
+                .requestMatchers(
+                    HttpMethod.PUT, "/api/**").hasAnyRole("ADMIN", "MANAGER")
+                .requestMatchers(
+                    HttpMethod.PATCH, "/api/**").hasAnyRole("ADMIN", "MANAGER")
+                .requestMatchers(HttpMethod.GET, "/api/**").authenticated()
+                .anyRequest().authenticated())
+            .addFilterBefore(
+                jwtFilter, UsernamePasswordAuthenticationFilter.class);
+        return http.build();
     }
 
-    // ── Detalle ───────────────────────────────────────────────────────────────
-
-    @GetMapping("/{id}")
-    public String detalle(@PathVariable Long id, Model model) {
-        model.addAttribute("empleado", empleadoService.buscarPorId(id));
-        return "empleados/detalle";
-    }
-
-    // ── Alta ─────────────────────────────────────────────────────────────────
-
-    @GetMapping("/nuevo")
-    public String formularioNuevo(Model model) {
-        model.addAttribute("empleadoForm", new EmpleadoRequestDTO());
-        model.addAttribute("modoEdicion", false);
-        model.addAttribute("usuarios", empleadoService.listarUsuariosDisponibles());
-        return "empleados/formulario";
-    }
-
-    @PostMapping("/nuevo")
-    public String guardarNuevo(
-            @Valid @ModelAttribute("empleadoForm") EmpleadoRequestDTO form,
-            BindingResult br, Model model, RedirectAttributes ra) {
-
-        if (br.hasErrors()) {
-            model.addAttribute("modoEdicion", false);
-            model.addAttribute("usuarios", empleadoService.listarUsuariosDisponibles());
-            return "empleados/formulario";
-        }
-        try {
-            empleadoService.crear(form);
-            ra.addFlashAttribute("mensajeExito",
-                    "Empleado '" + form.getNombre() + " " + form.getApellidos() + "' creado.");
-        } catch (EmailDuplicadoException e) {
-            br.rejectValue("email", "email.duplicado", e.getMessage());
-            model.addAttribute("modoEdicion", false);
-            model.addAttribute("usuarios", empleadoService.listarUsuariosDisponibles());
-            return "empleados/formulario";
-        }
-        return "redirect:/empleados";
-    }
-
-    // ── Edición ───────────────────────────────────────────────────────────────
-
-    @GetMapping("/{id}/editar")
-    public String formularioEditar(@PathVariable Long id, Model model) {
-        EmpleadoDTO e = empleadoService.buscarPorId(id);
-        EmpleadoRequestDTO form = new EmpleadoRequestDTO();
-        form.setNumeroEmpleado(e.numeroEmpleado());
-        form.setNombre(e.nombre());
-        form.setApellidos(e.apellidos());
-        form.setCargo(e.cargo());
-        form.setDepartamento(e.departamento());
-        form.setEmail(e.email());
-        form.setFechaIncorporacion(e.fechaIncorporacion());
-        form.setActivo(e.activo());
-        form.setUsuarioId(e.usuarioId());
-        model.addAttribute("empleadoForm", form);
-        model.addAttribute("empleadoId", id);
-        model.addAttribute("modoEdicion", true);
-        model.addAttribute("usuarios", empleadoService.listarUsuariosDisponibles());
-        return "empleados/formulario";
-    }
-
-    // ── Baja ──────────────────────────────────────────────────────────────────
-
-    @GetMapping("/{id}/eliminar")
-    public String confirmarEliminar(@PathVariable Long id, Model model) {
-        model.addAttribute("empleado", empleadoService.buscarPorId(id));
-        return "empleados/confirmar-eliminar";
-    }
-
-    @PostMapping("/{id}/eliminar")
-    public String ejecutarEliminar(@PathVariable Long id, RedirectAttributes ra) {
-        EmpleadoDTO emp = empleadoService.buscarPorId(id);
-        empleadoService.eliminar(id);
-        ra.addFlashAttribute("mensajeExito",
-                "Empleado '" + emp.nombre() + " " + emp.apellidos() + "' eliminado.");
-        return "redirect:/empleados";
+    @Bean
+    @Order(2)
+    SecurityFilterChain mvc(HttpSecurity http) throws Exception {
+        http.authorizeHttpRequests(auth -> auth
+                .requestMatchers("/login", "/error", "/css/**",
+                                 "/js/**", "/images/**",
+                                 "/swagger-ui/**", "/swagger-ui.html",
+                                 "/v3/api-docs/**").permitAll()
+                .requestMatchers(HttpMethod.POST,
+                    "/clientes/*/eliminar",
+                    "/productos/*/eliminar",
+                    "/proveedores/*/eliminar",
+                    "/pedidos/*/eliminar",
+                    "/ordenes-compra/*/eliminar",
+                    "/empleados/*/eliminar").hasRole("ADMIN")
+                .requestMatchers("/empleados/**")
+                    .hasAnyRole("ADMIN", "MANAGER")
+                .requestMatchers(
+                    HttpMethod.POST, "/clientes/**",
+                    "/productos/**", "/proveedores/**",
+                    "/pedidos/**", "/ordenes-compra/**")
+                    .hasAnyRole("ADMIN", "MANAGER")
+                .anyRequest().authenticated())
+            .formLogin(form -> form
+                .loginPage("/login").defaultSuccessUrl("/", true))
+            .logout(logout -> logout.logoutSuccessUrl("/login?logout"));
+        return http.build();
     }
 }
 ```
 
-### Formulario con `<select>` para el usuario vinculado
+`@Order` es necesario porque ambas cadenas tienen un dominio distinto:
 
-Una de las novedades del formulario de empleados respecto al de proveedores es el desplegable de usuarios:
+1. la de API solo coincide con `/api/**`;
+2. la de MVC procesa el resto.
 
-```html
-<!-- empleados/formulario.html (fragmento del campo usuario) -->
-<div class="col-md-6">
-    <label for="usuarioId" class="form-label fw-semibold">Usuario del sistema</label>
-    <select id="usuarioId" class="form-select" th:field="*{usuarioId}">
-        <option value="">— Sin usuario vinculado —</option>
-        <option th:each="u : ${usuarios}"
-                th:value="${u.id}"
-                th:text="${u.username} + ' (' + ${u.rol} + ')'">
-        </option>
-    </select>
-    <div class="form-text text-muted">
-        Opcional: vincula este empleado con su cuenta de acceso al sistema.
-    </div>
-</div>
-```
+No desactives CSRF en MVC. En API stateless con bearer no existe cookie que un atacante del navegador pueda reutilizar, por lo que CSRF puede estar desactivado en esa cadena.
 
----
+## 19. Roles, templates y Swagger con Bearer
 
-## 14. Navbar reutilizable y fragmento de layout
+### Política
 
-El fragmento `fragments/layout.html` centraliza la estructura HTML de todas las páginas del ERP Balmis: cabecera con navbar, contenido principal y pie de página.
+| Operación | EMPLEADO | MANAGER | ADMIN |
+|---|:---:|:---:|:---:|
+| Consultar | sí | sí | sí |
+| Crear/editar | no | sí | sí |
+| Confirmar/recibir | no | sí | sí |
+| Borrar | no | no | sí |
+| Gestionar empleados | no | sí | sí |
+
+### `sec:authorize`
 
 ```html
-<!-- fragments/layout.html -->
-<!DOCTYPE html>
-<html lang="es" xmlns:th="http://www.thymeleaf.org"
-      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
-      th:fragment="layout(title, content)">
-<head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title th:replace="${title}">ERP Balmis</title>
-    <link rel="stylesheet"
-          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" />
-</head>
-<body>
+<html xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
 
-<!-- ── Navbar ─────────────────────────────────────────────────────────────── -->
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-    <div class="container-fluid">
-        <a class="navbar-brand fw-bold" th:href="@{/}">⚕ ERP Balmis</a>
-        <div class="collapse navbar-collapse">
-            <ul class="navbar-nav me-auto">
-                <li class="nav-item">
-                    <a class="nav-link" th:href="@{/clientes}">Clientes</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" th:href="@{/productos}">Productos</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" th:href="@{/pedidos}">Pedidos</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" th:href="@{/proveedores}">Proveedores</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" th:href="@{/ordenes-compra}">Compras</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" th:href="@{/empleados}"
-                       sec:authorize="hasAnyRole('ADMIN','MANAGER')">Empleados</a>
-                </li>
-                <li class="nav-item">
-                    <a class="nav-link" th:href="@{/dashboard}">Dashboard</a>
-                </li>
-            </ul>
-            <!-- Usuario autenticado + botón Cerrar sesión -->
-            <ul class="navbar-nav ms-auto align-items-center">
-                <li class="nav-item">
-                    <span class="nav-link text-light">
-                        <span sec:authentication="name"></span>
-                        <span class="badge bg-secondary ms-1"
-                              sec:authentication="principal.authorities[0]"></span>
-                    </span>
-                </li>
-                <li class="nav-item">
-                    <form th:action="@{/logout}" method="post" class="d-inline">
-                        <button type="submit" class="btn btn-outline-light btn-sm">
-                            Cerrar sesión
-                        </button>
-                    </form>
-                </li>
-            </ul>
-        </div>
-    </div>
-</nav>
+<a sec:authorize="hasAnyRole('ADMIN','MANAGER')"
+   th:href="@{/clientes/nuevo}">Nuevo</a>
 
-<!-- ── Contenido principal ─────────────────────────────────────────────────── -->
-<main class="container-fluid py-4 px-4">
-    <th:block th:replace="${content}" />
-</main>
-
-<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-</body>
-</html>
+<form th:action="@{/clientes/{id}/eliminar(id=${cliente.id})}"
+      method="post"
+      sec:authorize="hasRole('ADMIN')">
+    <button type="submit">Eliminar</button>
+</form>
 ```
 
-### Uso del fragmento en las páginas
+Ocultar un botón no protege un endpoint. La regla de `SecurityConfig` o `@PreAuthorize` debe existir:
 
-Todas las páginas del ERP usan el fragmento con `th:replace`:
-
-```html
-<html th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
-<head>
-    <title>Proveedores — ERP Balmis</title>
-</head>
-<body>
-<th:block th:fragment="main-content">
-    <!-- contenido de la página -->
-</th:block>
-</body>
-</html>
+```java
+@PreAuthorize("hasRole('ADMIN')")
+@PostMapping("/{id}/eliminar")
+public String eliminar(@PathVariable Long id) { ... }
 ```
 
----
+### Swagger
 
-## 15. 🎯 PAUSA: Aquí puedes completar el **Reto 8 Final**
+```java
+@Bean
+public OpenAPI openApi() {
+    return new OpenAPI()
+        .addSecurityItem(new SecurityRequirement().addList("bearerAuth"))
+        .components(new Components().addSecuritySchemes(
+            "bearerAuth",
+            new SecurityScheme()
+                .name("Authorization")
+                .type(SecurityScheme.Type.HTTP)
+                .scheme("bearer")
+                .bearerFormat("JWT")));
+}
+```
 
-> Con los conceptos de esta sección ya tienes todo lo necesario para completar el **[Reto 8 Final — Dashboard, RRHH y Presentación](/sge/retos/reto8)**.
+Con el botón **Authorize** se introduce el token una vez. El login `/api/auth/login` permanece público; el resto de operaciones usa el JWT.
 
----
+### Comprobaciones mínimas
 
-## Resumen de la UD7
-
-| Sección | Qué aprendiste |
+| Petición | Resultado |
 |---|---|
-| Módulo Compras | Entidades `Proveedor`, `OrdenCompra`, `LineaOrdenCompra` y enum `EstadoOrdenCompra` |
-| ProveedorService / Controller | CRUD completo reutilizando el patrón de `ClienteService` (Reto 4) |
-| OrdenCompraService | Lógica de recepción: incremento de stock simétrico al decremento de ventas |
-| OrdenCompraController | Vista de lista con botón "Recibir" condicionado por estado y rol |
-| API REST de Compras | `ProveedorRestController` + `OrdenCompraRestController` con Swagger |
-| Dashboard | `DashboardService` agrega KPIs de todos los repositorios en un `DashboardDTO` |
-| RRHH | `EmpleadoController` con relación opcional a `Usuario` y selector en formulario |
-| Layout y Navbar | Fragmento `layout.html` reutilizable con `sec:authentication` y menú completo |
+| `/api/productos` sin token | 401 |
+| token corrupto o expirado | 401 |
+| `EMPLEADO` intenta DELETE | 403 |
+| `MANAGER` confirma pedido | 200 |
+| `ADMIN` elimina recurso | 204 |
+| MVC sin sesión | redirección a `/login` |
+
+## 20. 🎯 Reto 8 — Seguridad
+
+Partiendo de `erpbalmis_7`, crea las dos cadenas y guarda el resultado como `erpbalmis_8`.
+
+> **[Ir al Reto 8 — Seguridad MVC con sesión y API con JWT](/sge/retos/reto8)**
+
+Incluye BCrypt, login/logout, `UserDetailsService`, filtro JWT, endpoint de login, políticas por rol, respuestas 401/403, `sec:authorize` y Swagger Bearer.
+
+---
+
+## 21. Resumen
+
+| Fase | Resultado |
+|---|---|
+| Reto 6 | API REST completa para productos, clientes, proveedores, compras y ventas; errores y Swagger |
+| Reto 7 | `Empleado` + `Usuario`, relación one-to-one opcional y operación conjunta MVC |
+| Reto 8 | Sesión para MVC, JWT para REST, BCrypt y autorización por roles |
+
+### Odoo como referencia funcional
+
+Odoo puede servir para entender de forma simplificada que un ERP expone formularios, procesos y API sobre el mismo dominio. El ERP Balmis no reproduce ni sus modelos completos ni su seguridad: implementa un subconjunto didáctico con Spring MVC, REST, DTO, servicios y Spring Security.
+
+### Esquema final
+
+```text
+Usuario ──0..1── Empleado
+
+MVC → sesión HTTP  → @Controller
+                           ├── Service ── Repository ── BD
+REST → JWT         → @RestController
+
+Resto de recursos de negocio:
+Cliente · Producto · Proveedor · Pedido · OrdenCompra
+```
+
+La secuencia importa: primero una API funcional, después las identidades, por último la protección. Si se añade seguridad antes de que existan usuarios o servicios estables, los errores de negocio y de infraestructura se confunden con errores de autenticación.

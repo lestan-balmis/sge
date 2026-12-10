@@ -1,559 +1,595 @@
-﻿---
-title: "Reto 6: La Seguridad"
-description: UD6 — Spring Security con login visual, control de acceso por roles con sec:authorize, y JWT para la API REST
+---
+title: "Reto 6: API REST y Swagger"
+description: "UD7 — API REST completa y documentada para Productos, Proveedores, Clientes, Compras y Ventas sobre servicios ya existentes."
 ---
 
-> **Conceptos teóricos:** Spring Security 7, sesión HTTP vs. JWT, `SecurityFilterChain`, `@Order`, formularios de login, `sec:authorize`.  
-> Consulta [UD6 — Seguridad con Spring Security](/sge/spring/ud6) para los fundamentos de autenticación y autorización.
+> **Prerrequisitos:** [Reto 4 — Maestros MVC](/sge/retos/reto4), [Reto 5 — Compras y Ventas MVC](/sge/retos/reto5) y los servicios de Productos, Clientes, Proveedores, Pedidos y Órdenes de Compra probados.  
+> **Conceptos teóricos:** REST, verbos y códigos HTTP, `ResponseEntity`, errores JSON, SpringDoc/OpenAPI. Consulta [UD7 — API, identidad y seguridad](/sge/spring/ud7).
 
 ## Objetivo
 
-Proteger el ERP Balmis con **dos mecanismos de seguridad complementarios**:
+Añadir una segunda interfaz al ERP Balmis: una **API REST completa** para clientes, productos, proveedores, ventas y compras. La API no sustituye a las vistas Thymeleaf ni duplica sus reglas; MVC y REST comparten servicios, DTO y excepciones de dominio.
 
-- **Parte A:** Formulario de login visual con sesión HTTP para las vistas Thymeleaf. El alumno experimenta la seguridad directamente en el navegador: redirige a `/login` sin autenticar, introduce credenciales y ve cómo cambian los botones según su rol.
-- **Parte B:** Control de acceso por roles en los templates con `sec:authorize`. Los botones Eliminar, Editar y Nuevo aparecen o desaparecen según el rol del usuario autenticado.
-- **Parte C:** JWT para la API REST. La misma aplicación gestiona dos cadenas de seguridad paralelas: sesión para MVC, token para `/api/**`.
+```text
+Controlador MVC  ─┐
+                  ├── Service ── Repository ── Base de datos
+RestController   ─┘
+Swagger/OpenAPI  ─── documenta la segunda interfaz
+```
 
-## Descripción del reto
+## Punto de partida
 
-Partiendo de `erpbalmis_5`, se añade Spring Security con una **arquitectura dual de `SecurityFilterChain`**:
+Parte de `erpbalmis_5` y guarda el resultado como `erpbalmis_6`.
 
-- **Cadena 1** (`@Order(1)`, matcher `/api/**`): stateless, sin sesión, JWT en cabecera `Authorization: Bearer`.
-- **Cadena 2** (`@Order(2)`, matcher `/**`): stateful, sesión HTTP, formulario de login en `/login`.
+En la versión base ya deben funcionar:
 
-La clave está en que las **dos cadenas comparten** el mismo `UserDetailsServiceImpl` y el mismo `PasswordEncoder`, pero aplican estrategias de autenticación completamente diferentes.
+- CRUD MVC de Clientes, Productos y Proveedores.
+- Pedidos de venta con `BORRADOR → CONFIRMADO`.
+- Órdenes de compra con `PENDIENTE → RECIBIDA`.
+- Servicios que modifican stock de forma transaccional.
+- DTO de entrada con Bean Validation y DTO de salida sin relaciones JPA.
+
+**Este reto todavía no añade Usuarios ni Spring Security.** Por ello, no se incorporan dependencias, filtros JWT, `sec:authorize`, login ni roles en Compras o Ventas. La API se prueba sin autenticación.
+
+## Recursos y contrato HTTP
+
+| Recurso | GET | POST | PUT/PATCH | DELETE |
+|---|---|---|---|---|
+| `/api/clientes` | lista | crear 201 | actualizar / cambiar tipo | eliminar 204 |
+| `/api/productos` | lista o detalle | crear 201 | actualizar | eliminar 204 |
+| `/api/proveedores` | lista o detalle | crear 201 | actualizar | eliminar 204 |
+| `/api/pedidos` | lista o detalle | crear 201 | confirmar / cancelar | — |
+| `/api/ordenes-compra` | lista o detalle | crear 201 | recibir / cancelar | — |
+
+Los métodos de escritura comercial se traducen a operaciones HTTP explícitas:
+
+| Flujo | Endpoint | Éxito | Conflicto |
+|---|---|---:|---:|
+| Confirmar venta | `PATCH /api/pedidos/{id}/confirmar` | 200 | 409 por estado, 422 por stock |
+| Cancelar venta | `PATCH /api/pedidos/{id}/cancelar` | 200 | 409 |
+| Recibir compra | `PATCH /api/ordenes-compra/{id}/recibir` | 200 | 409 |
+| Cancelar compra | `PATCH /api/ordenes-compra/{id}/cancelar` | 200 | 409 |
 
 ---
 
-## Parte A — Login Visual para las Vistas Thymeleaf
+## Paso 1 — Dependencia SpringDoc
 
-### Paso A1 — `auth/login.html`: el formulario de login
-
-Es una página **standalone** (sin usar el layout fragmentado) porque se muestra antes de autenticarse. Spring Security la gestiona automáticamente:
-
-```html
-<!DOCTYPE html>
-<html lang="es" xmlns:th="http://www.thymeleaf.org">
-<head>
-    <title>Iniciar sesión — ERP Balmis</title>
-    <link rel="stylesheet"
-          href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css"/>
-</head>
-<body class="d-flex align-items-center justify-content-center min-vh-100">
-
-    <div style="max-width:420px" class="w-100 px-3">
-        <h1 class="h3 text-center mb-4">ERP Balmis</h1>
-
-        <div class="card shadow-sm">
-            <div class="card-body p-4">
-                <h2 class="h5 text-center mb-4">Iniciar sesión</h2>
-
-                <!-- Error de credenciales -->
-                <div th:if="${param.error}" class="alert alert-danger py-2">
-                    Usuario o contraseña incorrectos.
-                </div>
-
-                <!-- Cierre de sesión -->
-                <div th:if="${param.logout}" class="alert alert-success py-2">
-                    Has cerrado sesión correctamente.
-                </div>
-
-                <form th:action="@{/login}" method="post">
-                    <div class="mb-3">
-                        <label for="username" class="form-label fw-semibold">Usuario</label>
-                        <input id="username" type="text" name="username"
-                               class="form-control" autofocus required/>
-                    </div>
-                    <div class="mb-4">
-                        <label for="password" class="form-label fw-semibold">Contraseña</label>
-                        <input id="password" type="password" name="password"
-                               class="form-control" required/>
-                    </div>
-                    <div class="d-grid">
-                        <button type="submit" class="btn btn-dark">Entrar</button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-</body>
-</html>
-```
-
-> **Puntos clave:**
-> - `th:action="@{/login}"` añade automáticamente el token CSRF gracias a Thymeleaf + Spring Security.
-> - Los campos **deben** llamarse `username` y `password` (nombres esperados por Spring Security por defecto).
-> - `th:if="${param.error}"` detecta el parámetro `?error` que añade Spring Security al redirigir tras un fallo.
-> - `th:if="${param.logout}"` detecta `?logout` tras un cierre de sesión correcto.
-
-### Paso A2 — `SecurityConfig`: arquitectura dual de cadenas
-
-La pieza central del Reto 6 son **dos `SecurityFilterChain` con `@Order`**:
-
-```java
-@Configuration
-@EnableWebSecurity
-public class SecurityConfig {
-
-    private final JwtAuthFilter jwtAuthFilter;
-    private final UserDetailsServiceImpl userDetailsService;
-
-    // ── Cadena 1: API REST (/api/**) — stateless + JWT ─────────────────────
-    @Bean
-    @Order(1)
-    public SecurityFilterChain apiFilterChain(HttpSecurity http) throws Exception {
-        http
-            .securityMatcher("/api/**")
-            .csrf(AbstractHttpConfigurer::disable)
-            .sessionManagement(s ->
-                    s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .headers(h -> h.frameOptions(fo -> fo.sameOrigin()))
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers("/api/auth/**").permitAll()
-                .requestMatchers(HttpMethod.DELETE, "/api/**").hasRole("ADMIN")
-                .requestMatchers(HttpMethod.POST,   "/api/**").hasAnyRole("ADMIN", "MANAGER")
-                .requestMatchers(HttpMethod.PUT,    "/api/**").hasAnyRole("ADMIN", "MANAGER")
-                .requestMatchers(HttpMethod.PATCH,  "/api/**").hasAnyRole("ADMIN", "MANAGER")
-                .requestMatchers(HttpMethod.GET,    "/api/**").hasAnyRole("ADMIN", "MANAGER", "EMPLEADO")
-                .anyRequest().authenticated()
-            )
-            .addFilterBefore(jwtAuthFilter, UsernamePasswordAuthenticationFilter.class);
-        return http.build();
-    }
-
-    // ── Cadena 2: Vistas MVC (/**) — stateful + formulario de login ─────────
-    @Bean
-    @Order(2)
-    public SecurityFilterChain mvcFilterChain(HttpSecurity http) throws Exception {
-        http
-            .authorizeHttpRequests(auth -> auth
-                .requestMatchers(
-                    "/", "/login",
-                    "/h2-console/**",
-                    "/swagger-ui/**", "/swagger-ui.html",
-                    "/v3/api-docs/**"
-                ).permitAll()
-                .anyRequest().authenticated()
-            )
-            .formLogin(form -> form
-                    .loginPage("/login")
-                    .defaultSuccessUrl("/", true)
-                    .permitAll()
-            )
-            .logout(logout -> logout
-                    .logoutSuccessUrl("/login?logout")
-                    .permitAll()
-            )
-            .csrf(csrf -> csrf.ignoringRequestMatchers("/h2-console/**"))
-            .headers(h -> h.frameOptions(fo -> fo.sameOrigin()));
-        return http.build();
-    }
-
-    @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
-    }
-
-    @Bean
-    public DaoAuthenticationProvider authenticationProvider() {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
-        provider.setPasswordEncoder(passwordEncoder());
-        return provider;
-    }
-
-    @Bean
-    public AuthenticationManager authenticationManager(AuthenticationConfiguration config)
-            throws Exception {
-        return config.getAuthenticationManager();
-    }
-}
-```
-
-> **¿Por qué `@Order`?** Spring Security necesita saber qué cadena evaluar primero. La cadena con menor número se evalúa antes. La Cadena 1 solo actúa para `/api/**` (`securityMatcher`); si la petición no coincide, pasa a la Cadena 2.
-
-> **¿Por qué CSRF desactivado solo en la Cadena 1?** Las peticiones JWT desde Postman/Swagger no gestionan cookies de sesión, por lo que el token CSRF no aplica. Las vistas MVC sí usan sesión, así que CSRF permanece activo en la Cadena 2.
-
-### Paso A3 — `layout.html`: usuario autenticado y logout
-
-Se añade `xmlns:sec` al fragmento de layout compartido, el enlace a Pedidos, el nombre del usuario autenticado y el botón de cierre de sesión:
-
-```html
-<html lang="es"
-      xmlns:th="http://www.thymeleaf.org"
-      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
-      th:fragment="layout(title, content)">
-...
-<nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-    <div class="container">
-        <a class="navbar-brand" th:href="@{/}">ERP Balmis</a>
-        ...
-        <ul class="navbar-nav me-auto">
-            <li class="nav-item"><a class="nav-link" th:href="@{/clientes}">Clientes</a></li>
-            <li class="nav-item"><a class="nav-link" th:href="@{/productos}">Productos</a></li>
-            <li class="nav-item"><a class="nav-link" th:href="@{/pedidos}">Pedidos</a></li>
-        </ul>
-
-        <!-- Usuario autenticado + logout -->
-        <div class="d-flex align-items-center gap-2" sec:authorize="isAuthenticated()">
-            <span class="navbar-text text-light me-1">
-                Hola, <strong sec:authentication="name"></strong>
-            </span>
-            <form th:action="@{/logout}" method="post" class="d-inline">
-                <button type="submit" class="btn btn-outline-light btn-sm">
-                    Cerrar sesión
-                </button>
-            </form>
-        </div>
-    </div>
-</nav>
-```
-
-> El atributo `sec:authentication="name"` renderiza el nombre del usuario de la sesión actual. El formulario de logout es un `POST` (Spring Security así lo exige por defecto para evitar ataques CSRF).
-
----
-
-## Parte B — Control de Acceso por Roles en los Templates
-
-### Paso B1 — Dependencia `thymeleaf-extras-springsecurity6`
-
-Esta dependencia (ya incluida en el `pom.xml` de Reto 6) activa los atributos `sec:authorize` y `sec:authentication` en los templates.
+Añade SpringDoc en `pom.xml`:
 
 ```xml
 <dependency>
-    <groupId>org.thymeleaf.extras</groupId>
-    <artifactId>thymeleaf-extras-springsecurity6</artifactId>
+    <groupId>org.springdoc</groupId>
+    <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+    <version>2.8.8</version>
 </dependency>
 ```
 
-Para usarla, el template debe declarar el namespace:
+Comprueba al arrancar:
 
-```html
-<html xmlns:sec="http://www.thymeleaf.org/extras/spring-security">
-```
+- `http://localhost:9000/swagger-ui.html`
+- `http://localhost:9000/v3/api-docs`
 
-### Paso B2 — `sec:authorize` en los listados
+No fuerces una versión incompatible con la línea de Spring Boot del proyecto: si el BOM del proyecto ya gestiona SpringDoc, elimina el `<version>`.
 
-**`clientes/lista.html`** — los botones de acción se condicionan por rol:
+## Paso 2 — Una arquitectura, dos interfaces
 
-```html
-<!-- Solo ADMIN y MANAGER pueden crear clientes -->
-<a th:href="@{/clientes/nuevo}" class="btn btn-primary btn-sm"
-   sec:authorize="hasAnyRole('ADMIN','MANAGER')">+ Nuevo cliente</a>
-
-<!-- En cada fila de la tabla -->
-<a th:href="@{/clientes/{id}/editar(id=${cliente.id})}"
-   class="btn btn-outline-primary btn-sm"
-   sec:authorize="hasAnyRole('ADMIN','MANAGER')">Editar</a>
-
-<a th:href="@{/clientes/{id}/eliminar(id=${cliente.id})}"
-   class="btn btn-outline-danger btn-sm"
-   sec:authorize="hasRole('ADMIN')">Eliminar</a>
-```
-
-El mismo patrón se aplica en `productos/lista.html` y en el botón "Confirmar pedido" de `pedidos/detalle.html`:
-
-```html
-<!-- En pedidos/detalle.html — solo si BORRADOR y es ADMIN/MANAGER -->
-<form th:if="${pedido.estado.name() == 'BORRADOR'}"
-      sec:authorize="hasAnyRole('ADMIN','MANAGER')"
-      th:action="@{/pedidos/{id}/confirmar(id=${pedido.id})}" method="post">
-    <button type="submit" class="btn btn-success">✓ Confirmar pedido</button>
-</form>
-```
-
-> **Política de roles en las vistas:**
->
-> | Acción | Rol requerido |
-> |--------|--------------|
-> | Ver listas y detalles | Cualquier usuario autenticado |
-> | Crear / Editar | ADMIN o MANAGER |
-> | Eliminar | Solo ADMIN |
-> | Confirmar pedido | ADMIN o MANAGER |
-
-> **Importante:** `sec:authorize` **oculta el elemento HTML** en el navegador, pero **no protege el endpoint**. La protección real del endpoint la hace `SecurityConfig`. Ambas capas son necesarias: la vista para la UX, el controlador para la seguridad real.
-
----
-
-## Parte C — JWT para la API REST
-
-### Componentes JWT (propagados de la arquitectura del Reto 6)
-
-| Clase | Responsabilidad |
-|-------|----------------|
-| `Usuario` | Entidad JPA con `username`, `password` (BCrypt), `RolUsuario` |
-| `RolUsuario` | Enum: `ADMIN`, `MANAGER`, `EMPLEADO` |
-| `UserDetailsServiceImpl` | Implementa `UserDetailsService`; carga usuario por `username` |
-| `JwtUtil` | Genera y valida tokens JWT (jjwt 0.12.x) |
-| `JwtAuthFilter` | `OncePerRequestFilter`: extrae el token, valida y establece el `SecurityContext` |
-| `AuthController` | `POST /api/auth/login` → devuelve `{"token": "..."}` |
-
-### `JwtUtil` — generación y validación
+Los controladores REST solo traducen HTTP. Nunca deben contener consultas JPA, cálculos de stock o reglas de estado.
 
 ```java
-@Component
-public class JwtUtil {
-
-    @Value("${jwt.secret}")
-    private String secret;
-
-    @Value("${jwt.expiration-ms}")
-    private long expirationMs;
-
-    public String generarToken(UserDetails userDetails) {
-        return Jwts.builder()
-                .subject(userDetails.getUsername())
-                .claim("roles", userDetails.getAuthorities().stream()
-                        .map(GrantedAuthority::getAuthority).toList())
-                .issuedAt(new Date())
-                .expiration(new Date(System.currentTimeMillis() + expirationMs))
-                .signWith(getSigningKey())
-                .compact();
-    }
-
-    public boolean validarToken(String token, UserDetails userDetails) {
-        final String username = extraerUsername(token);
-        return username.equals(userDetails.getUsername()) && !estaExpirado(token);
-    }
-
-    private SecretKey getSigningKey() {
-        return Keys.hmacShaKeyFor(Decoders.BASE64.decode(secret));
-    }
-    // ... extraerUsername(), estaExpirado()
-}
-```
-
-### `JwtAuthFilter` — filtro de interceptación
-
-```java
-@Component
-public class JwtAuthFilter extends OncePerRequestFilter {
-
-    @Override
-    protected void doFilterInternal(HttpServletRequest request,
-                                    HttpServletResponse response,
-                                    FilterChain filterChain) throws ... {
-        final String authHeader = request.getHeader("Authorization");
-        if (authHeader == null || !authHeader.startsWith("Bearer ")) {
-            filterChain.doFilter(request, response);
-            return;
-        }
-        final String token = authHeader.substring(7);
-        final String username = jwtUtil.extraerUsername(token);
-
-        if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
-            UserDetails userDetails = userDetailsService.loadUserByUsername(username);
-            if (jwtUtil.validarToken(token, userDetails)) {
-                UsernamePasswordAuthenticationToken authToken =
-                        new UsernamePasswordAuthenticationToken(
-                                userDetails, null, userDetails.getAuthorities());
-                authToken.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
-                SecurityContextHolder.getContext().setAuthentication(authToken);
-            }
-        }
-        filterChain.doFilter(request, response);
-    }
-}
-```
-
-### `AuthController` — endpoint de login JWT
-
-```java
+@Tag(name = "Productos", description = "Catálogo y stock de productos")
 @RestController
-@RequestMapping("/api/auth")
-public class AuthController {
+@RequestMapping("/api/productos")
+public class ProductoRestController {
 
-    @PostMapping("/login")
-    public ResponseEntity<Map<String, String>> login(
-            @RequestBody @Valid LoginRequestDTO request) {
+    private final ProductoService productoService;
 
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        request.username(), request.password()));
-
-        UserDetails userDetails = userDetailsService.loadUserByUsername(request.username());
-        String token = jwtUtil.generarToken(userDetails);
-
-        return ResponseEntity.ok(Map.of("token", token));
+    public ProductoRestController(ProductoService productoService) {
+        this.productoService = productoService;
     }
 }
 ```
 
-**Ejemplo de uso con Postman:**
+Cada método recibe DTO, delega y produce una respuesta:
 
-```
-POST http://localhost:9000/api/auth/login
-Content-Type: application/json
-
-{
-  "username": "admin",
-  "password": "admin123"
+```java
+@Operation(summary = "Crear un producto")
+@ApiResponse(responseCode = "201", description = "Producto creado")
+@ApiResponse(responseCode = "400", description = "Datos inválidos")
+@ApiResponse(responseCode = "409", description = "La referencia ya existe")
+@PostMapping
+public ResponseEntity<ProductoDTO> crear(
+        @Valid @RequestBody ProductoRequestDTO request) {
+    ProductoDTO creado = productoService.crear(request);
+    return ResponseEntity.status(HttpStatus.CREATED).body(creado);
 }
 ```
 
-Respuesta `200 OK`:
+Reutiliza `ProductoRequestDTO`, `ClienteRequestDTO`, `ProveedorRequestDTO`, `PedidoRequestDTO` y `OrdenCompraRequestDTO`. No crees `XxxRestDTO` equivalentes.
+
+### Por qué devolver DTO
+
+No devuelvas entidades JPA. Los DTO:
+
+- evitan ciclos de Jackson entre `Pedido` y sus líneas;
+- impiden que LazyInitializationException llegue al cliente;
+- no exponen campos internos o relaciones que no forman parte del contrato;
+- mantienen estable el JSON si cambia el modelo de persistencia.
+
+## Paso 3 — Errores HTTP coherentes
+
+Usa la misma tabla en todos los controladores:
+
+| Situación | Código |
+|---|---:|
+| Operación correcta con cuerpo | 200 |
+| Recurso creado | 201 |
+| Borrado correcto | 204 |
+| Bean Validation o JSON mal formado | 400 |
+| Identificador inexistente | 404 |
+| Email/referencia duplicada o transición de estado ilegal | 409 |
+| Stock insuficiente | 422 |
+
+El status `422 Unprocessable Entity` indica que la petición está bien formada, pero no puede ejecutarse con el estado actual del negocio.
+
+### Excepciones de dominio
+
+Las reglas siguen en el servicio:
+
+```java
+public class RecursoNoEncontradoException extends RuntimeException {
+    public RecursoNoEncontradoException(String recurso, Long id) {
+        super(recurso + " con id " + id + " no encontrado");
+    }
+}
+
+public class ConflictoNegocioException extends RuntimeException {
+    public ConflictoNegocioException(String mensaje) {
+        super(mensaje);
+    }
+}
+
+public class StockInsuficienteException extends RuntimeException {
+    public StockInsuficienteException(String referencia, int solicitado, int disponible) {
+        super("Stock insuficiente para " + referencia
+                + ": solicitado " + solicitado + ", disponible " + disponible);
+    }
+}
+```
+
+Si ya existen excepciones específicas como `EmailDuplicadoException`, `PedidoNoConfirmableException` o `OrdenNoRecibibleException`, reutilízalas; no dupliques la familia.
+
+### `GlobalExceptionHandler`
+
+```java
+@RestControllerAdvice
+public class GlobalExceptionHandler {
+
+    @ExceptionHandler(RecursoNoEncontradoException.class)
+    public ResponseEntity<ApiError> noEncontrado(
+            RecursoNoEncontradoException ex, HttpServletRequest request) {
+        return respuesta(HttpStatus.NOT_FOUND, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler({
+            ConflictoNegocioException.class,
+            EmailDuplicadoException.class,
+            TransicionEstadoException.class
+    })
+    public ResponseEntity<ApiError> conflicto(
+            RuntimeException ex, HttpServletRequest request) {
+        return respuesta(HttpStatus.CONFLICT, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(StockInsuficienteException.class)
+    public ResponseEntity<ApiError> stockInsuficiente(
+            StockInsuficienteException ex, HttpServletRequest request) {
+        return respuesta(HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage(), request);
+    }
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<ApiValidationError> validacion(
+            MethodArgumentNotValidException ex, HttpServletRequest request) {
+        Map<String, String> campos = new LinkedHashMap<>();
+        ex.getBindingResult().getFieldErrors()
+                .forEach(error -> campos.put(error.getField(), error.getDefaultMessage()));
+        return ResponseEntity.badRequest().body(new ApiValidationError(
+                Instant.now(), 400, "VALIDATION_ERROR",
+                "Datos de entrada inválidos", request.getRequestURI(), campos));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> jsonIncorrecto(
+            HttpMessageNotReadableException ex, HttpServletRequest request) {
+        return respuesta(HttpStatus.BAD_REQUEST,
+                "El cuerpo JSON está vacío, tiene un formato incorrecto o un valor no válido",
+                request);
+    }
+
+    private ResponseEntity<ApiError> respuesta(
+            HttpStatus status, String mensaje, HttpServletRequest request) {
+        return ResponseEntity.status(status).body(new ApiError(
+                Instant.now(), status.value(), status.name(),
+                mensaje, request.getRequestURI()));
+    }
+}
+```
+
+Los records de error hacen que la respuesta sea homogénea:
+
+```java
+public record ApiError(
+    Instant timestamp, int status, String error, String mensaje, String path) {}
+
+public record ApiValidationError(
+    Instant timestamp, int status, String error, String mensaje, String path,
+    Map<String, String> campos) {}
+```
+
+Ejemplo `400`:
 
 ```json
-{ "token": "eyJhbGciOiJIUzI1NiJ9..." }
+{
+  "timestamp": "2027-02-01T10:00:00Z",
+  "status": 400,
+  "error": "VALIDATION_ERROR",
+  "mensaje": "Datos de entrada inválidos",
+  "path": "/api/clientes",
+  "campos": {
+    "nombre": "no debe estar vacío",
+    "email": "debe ser una dirección de correo válida"
+  }
+}
 ```
 
-Usar el token en peticiones protegidas:
-
-```
-GET http://localhost:9000/api/clientes
-Authorization: Bearer eyJhbGciOiJIUzI1NiJ9...
-```
-
-### `application.properties` — configuración JWT
-
-```properties
-jwt.secret=TuClaveSecretaMuyLargaDeAlMenos32CaracteresParaHmacSha256
-jwt.expiration-ms=86400000
-```
-
-> La clave debe tener al menos 32 bytes (256 bits) para HMAC-SHA256. En producción se gestiona como variable de entorno, nunca en el repositorio.
+El manejador REST no sustituye a `BindingResult` en MVC: los formularios siguen mostrando sus errores en HTML.
 
 ---
 
-## Usuarios de prueba (`import.sql`)
+## Paso 4 — Productos, Clientes y Proveedores
 
-```sql
-INSERT INTO usuarios (username, password, rol) VALUES
-    ('admin',    '$2a$10$...hash...', 'ADMIN'),
-    ('manager',  '$2a$10$...hash...', 'MANAGER'),
-    ('empleado', '$2a$10$...hash...', 'EMPLEADO');
+### Productos
+
+```java
+@GetMapping
+public List<ProductoDTO> listar() {
+    return productoService.listarTodos();
+}
+
+@GetMapping("/{id}")
+public ProductoDTO buscar(@PathVariable Long id) {
+    return productoService.buscarPorId(id);
+}
+
+@PutMapping("/{id}")
+public ProductoDTO actualizar(
+        @PathVariable Long id,
+        @Valid @RequestBody ProductoRequestDTO request) {
+    return productoService.actualizar(id, request);
+}
+
+@DeleteMapping("/{id}")
+public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+    productoService.eliminar(id);
+    return ResponseEntity.noContent().build();
+}
 ```
 
-Las contraseñas se generan con BCrypt (`BCryptPasswordEncoder.encode("admin123")`).
+`POST /api/productos` se implementa como en el Paso 2. Si se usa un filtro opcional (`?activo=true` o `?referencia=`), debe resolverlo el servicio y aparecer en `@Operation`.
 
-| Usuario | Contraseña | Rol | Permisos en vistas |
-|---------|-----------|-----|--------------------|
-| `admin` | `admin123` | ADMIN | Todo: ver, crear, editar, eliminar, confirmar |
-| `manager` | `manager123` | MANAGER | Ver, crear, editar, confirmar (sin eliminar) |
-| `empleado` | `emp123` | EMPLEADO | Solo lectura (sin botones de acción) |
+### Clientes
+
+```java
+@Tag(name = "Clientes")
+@RestController
+@RequestMapping("/api/clientes")
+public class ClienteRestController {
+
+    private final ClienteService clienteService;
+
+    @GetMapping
+    public List<ClienteDTO> listar(
+            @RequestParam(required = false) TipoCliente tipo) {
+        return tipo == null
+                ? clienteService.listarTodos()
+                : clienteService.listarPorTipo(tipo);
+    }
+
+    @GetMapping("/{id}")
+    public ClienteDTO buscar(@PathVariable Long id) {
+        return clienteService.buscarPorId(id);
+    }
+
+    @PostMapping
+    public ResponseEntity<ClienteDTO> crear(
+            @Valid @RequestBody ClienteRequestDTO request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(clienteService.crear(request));
+    }
+
+    @PutMapping("/{id}")
+    public ClienteDTO actualizar(
+            @PathVariable Long id,
+            @Valid @RequestBody ClienteRequestDTO request) {
+        return clienteService.actualizar(id, request);
+    }
+
+    @PatchMapping("/{id}/tipo")
+    public ClienteDTO cambiarTipo(
+            @PathVariable Long id, @Valid @RequestBody TipoClienteRequestDTO request) {
+        return clienteService.cambiarTipo(id, request.tipoCliente());
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+        clienteService.eliminar(id);
+        return ResponseEntity.noContent().build();
+    }
+}
+```
+
+```java
+public record TipoClienteRequestDTO(@NotNull TipoCliente tipoCliente) {}
+```
+
+El record evita convertir manualmente cadenas y delega en Jackson un `400` si el enum no existe.
+
+### Proveedores
+
+```java
+@Tag(name = "Proveedores")
+@RestController
+@RequestMapping("/api/proveedores")
+public class ProveedorRestController {
+
+    private final ProveedorService proveedorService;
+
+    @GetMapping
+    public List<ProveedorDTO> listar() {
+        return proveedorService.listarTodos();
+    }
+
+    @GetMapping("/{id}")
+    public ProveedorDTO buscar(@PathVariable Long id) {
+        return proveedorService.buscarPorId(id);
+    }
+
+    @PostMapping
+    public ResponseEntity<ProveedorDTO> crear(
+            @Valid @RequestBody ProveedorRequestDTO request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(proveedorService.crear(request));
+    }
+
+    @PutMapping("/{id}")
+    public ProveedorDTO actualizar(
+            @PathVariable Long id,
+            @Valid @RequestBody ProveedorRequestDTO request) {
+        return proveedorService.actualizar(id, request);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> eliminar(@PathVariable Long id) {
+        proveedorService.eliminar(id);
+        return ResponseEntity.noContent().build();
+    }
+}
+```
+
+Documenta en cada POST los códigos 201, 400 y 409; en cada `{id}`, 404; y 204 en el DELETE.
 
 ---
 
-## Política de acceso completa
+## Paso 5 — Ventas: Pedidos
 
-| Recurso | Sin autenticar | EMPLEADO | MANAGER | ADMIN |
-|---------|---------------|---------|---------|-------|
-| `/login` | ✅ | ✅ | ✅ | ✅ |
-| `/` (home) | ✅ | ✅ | ✅ | ✅ |
-| `GET /clientes` | ❌ → login | ✅ | ✅ | ✅ |
-| `POST /clientes/nuevo` | ❌ → login | ❌ (botón oculto) | ✅ | ✅ |
-| `POST /clientes/{id}/eliminar` | ❌ → login | ❌ (botón oculto) | ❌ (botón oculto) | ✅ |
-| `GET /api/clientes` | ❌ 401 | ✅ (JWT) | ✅ (JWT) | ✅ (JWT) |
-| `DELETE /api/clientes/{id}` | ❌ 401 | ❌ 403 | ❌ 403 | ✅ (JWT) |
+La API publica el mismo workflow de venta que MVC:
+
+```java
+@Tag(name = "Pedidos", description = "Ventas y actualización de stock")
+@RestController
+@RequestMapping("/api/pedidos")
+public class PedidoRestController {
+
+    private final PedidoService pedidoService;
+
+    @GetMapping
+    public List<PedidoDTO> listar() {
+        return pedidoService.listarTodos();
+    }
+
+    @GetMapping("/{id}")
+    public PedidoDTO buscar(@PathVariable Long id) {
+        return pedidoService.buscarPorId(id);
+    }
+
+    @PostMapping
+    public ResponseEntity<PedidoDTO> crear(
+            @Valid @RequestBody PedidoRequestDTO request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(pedidoService.crear(request));
+    }
+
+    @Operation(summary = "Confirmar el pedido y descontar stock")
+    @ApiResponse(responseCode = "200", description = "Pedido confirmado")
+    @ApiResponse(responseCode = "409", description = "El estado no permite confirmar")
+    @ApiResponse(responseCode = "422", description = "Stock insuficiente")
+    @PatchMapping("/{id}/confirmar")
+    public PedidoDTO confirmar(@PathVariable Long id) {
+        return pedidoService.confirmarPedido(id);
+    }
+
+    @PatchMapping("/{id}/cancelar")
+    public PedidoDTO cancelar(@PathVariable Long id) {
+        return pedidoService.cancelarPedido(id);
+    }
+}
+```
+
+El servicio debe comprobar **todo** antes de modificar stock. Una orden con dos líneas no puede descontar la primera y fallar en la segunda por falta de stock: usa `@Transactional`, valida previamente todas las existencias y deja que una excepción provoque rollback.
+
+```json
+{
+  "clienteId": 1,
+  "notas": "Entrega agrupada",
+  "lineas": [
+    { "productoId": 2, "cantidad": 3 },
+    { "productoId": 5, "cantidad": 1 }
+  ]
+}
+```
+
+## Paso 6 — Compras: Órdenes de compra
+
+```java
+@Tag(name = "Órdenes de compra")
+@RestController
+@RequestMapping("/api/ordenes-compra")
+public class OrdenCompraRestController {
+
+    private final OrdenCompraService ordenCompraService;
+
+    @GetMapping
+    public List<OrdenCompraDTO> listar() {
+        return ordenCompraService.listarTodas();
+    }
+
+    @GetMapping("/{id}")
+    public OrdenCompraDTO buscar(@PathVariable Long id) {
+        return ordenCompraService.buscarPorId(id);
+    }
+
+    @PostMapping
+    public ResponseEntity<OrdenCompraDTO> crear(
+            @Valid @RequestBody OrdenCompraRequestDTO request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(ordenCompraService.crear(request));
+    }
+
+    @Operation(summary = "Recibir la orden e incrementar el stock")
+    @ApiResponse(responseCode = "200", description = "Orden recibida")
+    @ApiResponse(responseCode = "409", description = "Orden ya recibida o cancelada")
+    @PatchMapping("/{id}/recibir")
+    public OrdenCompraDTO recibir(@PathVariable Long id) {
+        return ordenCompraService.recibirOrden(id);
+    }
+
+    @PatchMapping("/{id}/cancelar")
+    public OrdenCompraDTO cancelar(@PathVariable Long id) {
+        return ordenCompraService.cancelarOrden(id);
+    }
+}
+```
+
+```java
+public record OrdenCompraRequestDTO(
+        @NotNull Long proveedorId,
+        @NotEmpty List<LineaOrdenCompraRequestDTO> lineas,
+        @Size(max = 500) String notas) {
+
+    public record LineaOrdenCompraRequestDTO(
+            @NotNull Long productoId,
+            @NotNull @Min(1) Integer cantidad,
+            @NotNull @DecimalMin("0.01") BigDecimal precioUnitario) {}
+}
+```
+
+El servicio, no el controlador, genera el número de orden, calcula subtotales, cambia estado y aumenta stock.
 
 ---
 
-## Estructura de templates nueva (Reto 6)
+## Paso 7 — Swagger como contrato legible
 
+Agrupa los endpoints con `@Tag` y documenta cada operación:
+
+```java
+@Operation(
+    summary = "Actualizar un producto",
+    description = "Sustituye los campos editables manteniendo el identificador"
+)
+@ApiResponse(responseCode = "200", description = "Producto actualizado")
+@ApiResponse(responseCode = "400", description = "Datos inválidos")
+@ApiResponse(responseCode = "404", description = "Producto inexistente")
+@ApiResponse(responseCode = "409", description = "Referencia duplicada")
 ```
-templates/
-  auth/
-    login.html        ← NUEVA: formulario standalone de login
-  clientes/
-    lista.html        ← ACTUALIZADA: xmlns:sec + sec:authorize en botones
-  productos/
-    lista.html        ← ACTUALIZADA: xmlns:sec + sec:authorize en botones
-  pedidos/
-    detalle.html      ← ACTUALIZADA: sec:authorize en "Confirmar pedido"
-  fragments/
-    layout.html       ← ACTUALIZADO: xmlns:sec + enlace Pedidos + user + logout
+
+Describe el DTO cuando mejora la comprensión:
+
+```java
+@Schema(description = "Datos necesarios para crear o actualizar un producto")
+public class ProductoRequestDTO {
+
+    @Schema(description = "Referencia comercial única", example = "PRD-0007")
+    @NotBlank
+    private String referencia;
+}
 ```
 
----
+Una prueba manual en Swagger es parte del reto: abre **Try it out**, ejecuta un GET, observa código y cabeceras, y prueba después un error 400 o 404. Swagger no sustituye a las pruebas de stock y rollback.
 
-## Estructura del proyecto
+## Paso 8 — Verificación completa
 
-```
+Ejecuta para cada CRUD:
+
+1. `GET /api/{recurso}` devuelve `200` y un array JSON.
+2. `POST /api/{recurso}` crea y devuelve `201`.
+3. `GET /api/{recurso}/{id}` devuelve el DTO.
+4. `GET /api/{recurso}/999999` devuelve `404` con `ApiError`.
+5. Un campo obligatorio vacío devuelve `400` y `campos`.
+6. `PUT` actualiza y conserva el ID.
+7. Un dato único duplicado devuelve `409`.
+8. `DELETE` devuelve `204` sin cuerpo.
+
+Para compras y ventas:
+
+1. Anota el stock de dos productos.
+2. Crea un pedido y confírmalo.
+3. Comprueba que el stock disminuye.
+4. Vuelve a confirmar: debe ser `409` y no debe variar stock.
+5. Crea una orden de compra y recíbela.
+6. Comprueba que el stock aumenta exactamente en las cantidades recibidas.
+7. Reintenta recibir: debe ser `409`.
+8. Prueba una venta con stock insuficiente: debe ser `422` y no debe haber cambios parciales.
+
+## Estructura de resultado
+
+```text
 erpbalmis_6/
-├── src/main/java/com/iesdoctorbalmis/spring/
-│   ├── controller/
-│   │   ├── rest/
-│   │   │   ├── AuthController.java              ← NUEVO: POST /api/auth/login
-│   │   │   ├── ClienteRestController.java
-│   │   │   ├── ProductoRestController.java
-│   │   │   └── PedidoRestController.java
-│   │   ├── ClienteController.java               ← propagado (CRUD MVC)
-│   │   ├── ProductoController.java              ← propagado (CRUD MVC)
-│   │   └── PedidoController.java                ← propagado (MVC)
-│   ├── dto/
-│   │   └── LoginRequestDTO.java                 ← NUEVO: record {username, password}
-│   ├── entity/
-│   │   ├── Usuario.java                         ← NUEVA: entidad JPA
-│   │   └── RolUsuario.java                      ← NUEVO: enum ADMIN/MANAGER/EMPLEADO
-│   ├── repository/
-│   │   └── UsuarioRepository.java               ← NUEVO
-│   ├── security/
-│   │   ├── JwtUtil.java                         ← NUEVO: genera y valida JWT
-│   │   ├── JwtAuthFilter.java                   ← NUEVO: filtro OncePerRequestFilter
-│   │   ├── UserDetailsServiceImpl.java          ← NUEVO: carga usuario de BD
-│   │   └── SecurityConfig.java                  ← NUEVO: dual SecurityFilterChain
-│   └── service/
-│       └── (servicios propagados de Reto 5)
-└── src/main/resources/
-    ├── application.properties    ← actualizado: jwt.secret, jwt.expiration-ms
-    ├── import.sql                ← actualizado: 3 usuarios con BCrypt
-    └── templates/
-        ├── auth/
-        │   └── login.html        ← NUEVA
-        ├── clientes/
-        │   └── lista.html        ← actualizada con sec:authorize
-        ├── productos/
-        │   └── lista.html        ← actualizada con sec:authorize
-        ├── pedidos/
-        │   └── detalle.html      ← actualizada con sec:authorize
-        └── fragments/
-            └── layout.html       ← actualizado: user + logout + Pedidos
+  src/main/java/com/iesdoctorbalmis/spring/
+    controller/rest/
+      ClienteRestController.java
+      ProductoRestController.java
+      ProveedorRestController.java
+      PedidoRestController.java
+      OrdenCompraRestController.java
+    dto/
+      (DTO de entrada y salida reutilizados)
+    exception/
+      GlobalExceptionHandler.java
+      ApiError.java
+      ApiValidationError.java
+    service/
+      (servicios de negocio existentes)
+  src/main/resources/
+    application.properties
+  pom.xml
 ```
 
----
+## Odoo como referencia funcional
 
-## Comparativa con Axelor
+| Odoo | ERP Balmis |
+|---|---|
+| Modelos y reglas centralizadas | `Service` compartido por MVC y REST |
+| Formularios y API sobre los mismos datos | Thymeleaf y `@RestController` |
+| Validaciones de modelo | Bean Validation + excepciones de dominio |
+| Entradas/salidas de inventario | Confirmación de ventas y recepción de compras |
 
-| Spring Boot (Reto 6) | Axelor ERP |
-|----------------------|------------|
-| `auth/login.html` con `th:action="@{/login}"` | Pantalla de login de Axelor |
-| `sec:authorize="hasRole('ADMIN')"` oculta botones | Grupos y permisos en Axelor → botones desaparecen según grupo |
-| `SecurityConfig.mvcFilterChain` → sesión HTTP | Axelor usa sesión de servidor para la interfaz web |
-| `SecurityConfig.apiFilterChain` → JWT stateless | API de Axelor usa OAuth2 / tokens de sesión |
-| `UserDetailsServiceImpl` carga usuario de BD | Axelor: tabla de usuarios en su propia BD |
-| `RolUsuario` enum: ADMIN, MANAGER, EMPLEADO | Axelor: Administrador, Usuario, Solo lectura |
+Es una comparación conceptual simplificada: no se pretende reproducir todas las capacidades, RPC o políticas de Odoo.
 
----
+## Entregable
 
-## Verificación
+- Cinco controladores REST completos sobre servicios existentes.
+- Códigos HTTP y respuestas de error homogéneas.
+- Swagger UI con tags, operaciones y respuestas.
+- Validación y operaciones comerciales verificadas, incluidas las pruebas `409` y `422`.
+- Ninguna dependencia de seguridad ni lógica de negocio duplicada.
 
-### Flujo de login (navegador)
-
-1. Abre `http://localhost:9000/clientes` → redirige a `/login`.
-2. Introduce `admin` / `admin123` → accede a la lista de clientes con todos los botones visibles.
-3. Cierra sesión → redirige a `/login?logout` con mensaje de confirmación.
-4. Entra con `empleado` / `emp123` → la lista se muestra pero **sin** botones Nuevo/Editar/Eliminar.
-
-### Flujo JWT (Postman)
-
-```
-POST localhost:9000/api/auth/login
-Body: {"username":"admin","password":"admin123"}
-→ {"token":"eyJ..."}
-
-GET localhost:9000/api/clientes
-Authorization: Bearer eyJ...
-→ 200 OK con lista de clientes
-
-DELETE localhost:9000/api/clientes/1
-Authorization: Bearer eyJ...  (token de 'empleado')
-→ 403 Forbidden
-```
-
-### Swagger UI
-
-```
-http://localhost:9000/swagger-ui.html
-```
-
-El endpoint `POST /api/auth/login` es público. Usa el token obtenido en el botón **Authorize** de Swagger para probar los demás endpoints.
-
+> **Siguiente:** [Reto 7 — Empleados y Usuarios](/sge/retos/reto7)

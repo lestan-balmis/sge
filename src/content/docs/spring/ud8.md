@@ -9,7 +9,7 @@ description: Perfiles Spring Boot, base de datos cloud con Neon, asistente IA co
 ---
 
 > **Herramientas:** Spring Profiles, Neon, Spring AI, Docker, Hugging Face Spaces, GitHub Actions  
-> **Prerequisito:** [UD7 — Módulos Avanzados y Dashboard](/sge/spring/ud7)  
+> **Prerequisito:** [UD7 — API, identidad y seguridad](/sge/spring/ud7)  
 > **Objetivo:** Llevar el ERP Balmis a producción real: base de datos en la nube, asistente de IA integrado, contenedor Docker y pipeline CI/CD automático.
 
 ---
@@ -79,7 +79,6 @@ Spring combina el fichero base con el del perfil activo. Si un valor aparece en 
 `application.properties` (base, siempre activo):
 ```properties
 spring.application.name=erp-balmis
-erp.dashboard.umbral-stock-bajo=10
 ```
 
 `application-dev.properties` (desarrollo local):
@@ -345,11 +344,12 @@ public class AsistenteService {
 El truco para que el asistente sea útil es incluir datos reales del ERP en el prompt:
 
 ```java
-public String preguntarConContexto(String pregunta, DashboardDTO kpis) {
+public String preguntarConContexto(String pregunta, ResumenNegocioDTO resumen) {
     String contexto = String.format(
-        "Contexto del ERP: %d clientes activos, %d pedidos pendientes, %.2f€ facturados.",
-        kpis.clientesActivos(), kpis.pedidosPorEstado().getOrDefault(EstadoPedido.CONFIRMADO, 0L),
-        kpis.totalFacturado()
+        "Contexto del ERP: %d clientes, %d productos, %d pedidos confirmados " +
+        "y %d órdenes de compra pendientes.",
+        resumen.totalClientes(), resumen.totalProductos(),
+        resumen.pedidosConfirmados(), resumen.ordenesPendientes()
     );
 
     return chatClient.prompt()
@@ -359,7 +359,7 @@ public String preguntarConContexto(String pregunta, DashboardDTO kpis) {
 }
 ```
 
-Así el modelo tiene contexto real y puede responder preguntas como "¿hay pedidos urgentes?" con datos verdaderos.
+`ResumenNegocioDTO` es un objeto pequeño construido para la unidad de IA a partir de los repositorios existentes. No requiere incorporar un módulo Dashboard. Así el modelo tiene contexto real y puede responder preguntas como “¿cuántos pedidos confirmados hay?” con datos verdaderos.
 
 ---
 

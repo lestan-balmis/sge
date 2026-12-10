@@ -97,7 +97,6 @@ Actualiza `application.properties` para que el perfil por defecto sea `dev`:
 ```properties
 spring.application.name=erp-balmis
 spring.profiles.active=dev
-erp.dashboard.umbral-stock-bajo=10
 ```
 
 ### Paso A4 — Añadir `application-prod.properties` al `.gitignore`
@@ -176,7 +175,64 @@ spring.ai.openai.base-url=https://router.huggingface.co/v1
 spring.ai.openai.chat.options.model=mistralai/Mistral-7B-Instruct-v0.3
 ```
 
-### Paso B4 — Crear `AsistenteService`
+### Paso B4 — Construir un resumen de negocio
+
+El Reto 8 finaliza con Seguridad y no incorpora un módulo Dashboard. Para dar contexto al asistente, crea en `dto/` un record pequeño:
+
+```java
+public record ResumenNegocioDTO(
+        long totalClientes,
+        long totalProductos,
+        long pedidosConfirmados,
+        long ordenesPendientes
+) {}
+```
+
+Crea `ResumenNegocioService` utilizando únicamente los repositorios ya existentes:
+
+```java
+@Service
+@Transactional(readOnly = true)
+public class ResumenNegocioService {
+
+    private final ClienteRepository clienteRepository;
+    private final ProductoRepository productoRepository;
+    private final PedidoRepository pedidoRepository;
+    private final OrdenCompraRepository ordenCompraRepository;
+
+    public ResumenNegocioService(
+            ClienteRepository clienteRepository,
+            ProductoRepository productoRepository,
+            PedidoRepository pedidoRepository,
+            OrdenCompraRepository ordenCompraRepository) {
+        this.clienteRepository = clienteRepository;
+        this.productoRepository = productoRepository;
+        this.pedidoRepository = pedidoRepository;
+        this.ordenCompraRepository = ordenCompraRepository;
+    }
+
+    public ResumenNegocioDTO obtenerResumen() {
+        long pedidosConfirmados = pedidoRepository.findAll().stream()
+                .filter(p -> p.getEstado() == EstadoPedido.CONFIRMADO)
+                .count();
+
+        long ordenesPendientes = ordenCompraRepository.findAll().stream()
+                .filter(o -> o.getEstado() == EstadoOrdenCompra.PENDIENTE)
+                .count();
+
+        return new ResumenNegocioDTO(
+                clienteRepository.count(),
+                productoRepository.count(),
+                pedidosConfirmados,
+                ordenesPendientes
+        );
+    }
+}
+```
+
+El ejemplo es deliberadamente sencillo y visible. El filtrado puede trasladarse posteriormente a métodos `countByEstado(...)` en los repositorios.
+
+### Paso B5 — Crear `AsistenteService`
 
 Crea `src/main/java/.../service/AsistenteService.java`:
 
@@ -185,9 +241,11 @@ Crea `src/main/java/.../service/AsistenteService.java`:
 public class AsistenteService {
 
     private final ChatClient chatClient;
-    private final DashboardService dashboardService;
+    private final ResumenNegocioService resumenNegocioService;
 
-    public AsistenteService(ChatClient.Builder builder, DashboardService dashboardService) {
+    public AsistenteService(
+            ChatClient.Builder builder,
+            ResumenNegocioService resumenNegocioService) {
         this.chatClient = builder
             .defaultSystem("""
                 Eres el asistente del ERP Balmis de IES Doctor Balmis.
@@ -195,19 +253,18 @@ public class AsistenteService {
                 Si no tienes suficiente información, dilo claramente.
                 """)
             .build();
-        this.dashboardService = dashboardService;
+        this.resumenNegocioService = resumenNegocioService;
     }
 
     public String preguntar(String pregunta) {
-        DashboardDTO kpis = dashboardService.obtenerKpis();
+        ResumenNegocioDTO resumen = resumenNegocioService.obtenerResumen();
         String contexto = String.format(
-            "Estado actual del ERP: %d clientes activos, %d prospectos, " +
-            "%d pedidos confirmados, %.2f€ facturados, %d productos con stock bajo.",
-            kpis.clientesActivos(),
-            kpis.clientesProspectos(),
-            kpis.pedidosPorEstado().getOrDefault(EstadoPedido.CONFIRMADO, 0L),
-            kpis.totalFacturado(),
-            kpis.productosStockBajo().size()
+            "Estado actual del ERP: %d clientes, %d productos, " +
+            "%d pedidos confirmados y %d órdenes de compra pendientes.",
+            resumen.totalClientes(),
+            resumen.totalProductos(),
+            resumen.pedidosConfirmados(),
+            resumen.ordenesPendientes()
         );
 
         return chatClient.prompt()
@@ -218,7 +275,7 @@ public class AsistenteService {
 }
 ```
 
-### Paso B5 — Crear `AsistenteController`
+### Paso B6 — Crear `AsistenteController`
 
 Crea `src/main/java/.../controller/AsistenteController.java`:
 
@@ -245,7 +302,7 @@ public class AsistenteController {
 }
 ```
 
-### Paso B6 — Crear la plantilla `asistente/chat.html`
+### Paso B7 — Crear la plantilla `asistente/chat.html`
 
 Crea `src/main/resources/templates/asistente/chat.html` siguiendo el mismo layout del resto del proyecto:
 
@@ -298,7 +355,7 @@ Crea `src/main/resources/templates/asistente/chat.html` siguiendo el mismo layou
 </html>
 ```
 
-### Paso B7 — Añadir el enlace en la navbar
+### Paso B8 — Añadir el enlace en la navbar
 
 En `layout/navbar.html` (o el fragmento de navegación que uses), añade un enlace al asistente:
 
@@ -313,7 +370,7 @@ Y protégelo en `SecurityConfig` — solo usuarios autenticados deben acceder:
 // Si tienes rutas públicas explícitas, asegúrate de que /asistente no esté en ellas
 ```
 
-### Paso B8 — Probar el asistente en local
+### Paso B9 — Probar el asistente en local
 
 ```powershell
 $env:HF_API_KEY = "hf_tuTokenDeHuggingFace"
@@ -543,7 +600,7 @@ https://TU_USUARIO_HF-erpbalmis.hf.space
 **Verificación final:**
 1. Abre la URL pública del Space.
 2. Inicia sesión con un usuario del `import.sql`.
-3. Navega por Clientes, Pedidos, Dashboard.
+3. Navega por Clientes, Pedidos y el asistente.
 4. Abre el Asistente IA y escribe una pregunta.
 5. Verifica que los datos persisten (son de Neon, no de H2 en memoria).
 

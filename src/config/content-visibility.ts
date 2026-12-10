@@ -16,8 +16,9 @@ export const VISIBLE_MODULES = [
 	'spring/ud4',
 	'spring/ud5a',
 	'spring/ud5b',
-	// 'spring/ud5c',
-	// 'spring/ud6',
+	'spring/ud5c',
+	'spring/ud6a',
+	// 'spring/ud6b',
 	// 'spring/ud7',
 	// 'spring/ud8',
 
@@ -26,7 +27,7 @@ export const VISIBLE_MODULES = [
 	'retos/reto1',
 	'retos/reto2',
 	'retos/reto3',
-	// 'retos/reto4',
+	'retos/reto4',
 	// 'retos/reto5',
 	// 'retos/reto6',
 	// 'retos/reto7',
@@ -38,6 +39,22 @@ export const VISIBLE_MODULES = [
 	'repaso1eval/repaso5a',
 	'repaso1eval/repaso5b',
 	'repaso1eval/repaso1ev',
+
+	// Mejora — guía histórica oculta
+	// 'mejora',
+	// 'mejora/alcance',
+	// 'mejora/arquitectura',
+	// 'mejora/secuencia',
+	// 'mejora/ud5b',
+	// 'mejora/ud5c',
+	// 'mejora/ud6',
+	// 'mejora/ud7',
+	// 'mejora/reto3',
+	// 'mejora/reto4',
+	// 'mejora/reto5',
+	// 'mejora/reto6',
+	// 'mejora/reto7',
+	// 'mejora/reto8',
 ];
 
 /**
