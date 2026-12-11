@@ -94,16 +94,15 @@ public class ProductoRequestDTO {
 ```
 
 ```java
-@Data @NoArgsConstructor @AllArgsConstructor
-public class ProductoDTO {
-    private Long id;
-    private String referencia;
-    private String descripcion;
-    private BigDecimal precioVenta;
-    private BigDecimal precioCoste;
-    private Integer stock;
-    private Boolean activo;
-}
+public record ProductoDTO(
+        Long id,
+        String referencia,
+        String descripcion,
+        BigDecimal precioVenta,
+        BigDecimal precioCoste,
+        Integer stock,
+        Boolean activo
+) {}
 ```
 
 Para Proveedores se repite el patrón con `codigo`, `nombre`, `email`, `telefono`, `direccion` y `activo`. Para Clientes se añaden, si ya existen en el modelo, `codigoCliente` y `tipoCliente`.
