@@ -65,10 +65,22 @@ La creación, la edición y la eliminación se realizan con POST y, después del
 
 Los DTO de entrada deben ser clases mutables: Thymeleaf necesita leer y escribir propiedades al enlazar `th:field`.
 
+Creamos la carpeta o package `dto` desde `com.iesdoctorbalmis.spring`.
+
 ### Producto
 
 ```java
+package com.iesdoctorbalmis.spring.dto;
+
+import jakarta.validation.constraints.*;
+import lombok.AllArgsConstructor;
+import lombok.Data;
+import lombok.NoArgsConstructor;
+import java.math.BigDecimal;
+
 @Data
+@NoArgsConstructor
+@AllArgsConstructor
 public class ProductoRequestDTO {
     @NotBlank(message = "La referencia es obligatoria")
     @Size(max = 30)
@@ -94,6 +106,8 @@ public class ProductoRequestDTO {
 ```
 
 ```java
+package com.iesdoctorbalmis.spring.dto;
+
 public record ProductoDTO(
         Long id,
         String referencia,
@@ -133,7 +147,21 @@ Para Proveedores se repite el patrón con `codigo`, `nombre`, `email`, `telefono
 
 El servicio debe centralizar búsquedas, mapeos y reglas de negocio. Un controlador no debe llamar directamente a `save`, `findAll` ni `findById`.
 
+Creamos la carpeta o package `service` desde `com.iesdoctorbalmis.spring`.
+
 ```java
+package com.iesdoctorbalmis.spring.service;
+
+import java.util.List;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import com.iesdoctorbalmis.spring.dto.ProductoDTO;
+import com.iesdoctorbalmis.spring.dto.ProductoRequestDTO;
+import com.iesdoctorbalmis.spring.entity.Producto;
+import com.iesdoctorbalmis.spring.exception.RecursoNoEncontradoException;
+import com.iesdoctorbalmis.spring.exception.ReferenciaDuplicadaException;
+import com.iesdoctorbalmis.spring.repository.ProductoRepository;
+
 @Service
 public class ProductoService {
     private final ProductoRepository productoRepository;
@@ -207,12 +235,20 @@ En edición, la validación de unicidad debe ignorar el propio registro: si un p
 
 ### Excepciones de dominio
 
+Creamos la carpeta o package `exception` desde `com.iesdoctorbalmis.spring`.
+
 ```java
+package com.iesdoctorbalmis.spring.exception;
+
 public class ReferenciaDuplicadaException extends RuntimeException {
     public ReferenciaDuplicadaException(String referencia) {
         super("Ya existe un producto con la referencia: " + referencia);
     }
 }
+```
+
+```java
+package com.iesdoctorbalmis.spring.exception;
 
 public class RecursoNoEncontradoException extends RuntimeException {
     public RecursoNoEncontradoException(String recurso, Long id) {
