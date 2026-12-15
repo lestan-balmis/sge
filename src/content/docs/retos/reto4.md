@@ -152,6 +152,7 @@ Creamos la carpeta o package `service` desde `com.iesdoctorbalmis.spring`.
 ```java
 package com.iesdoctorbalmis.spring.service;
 
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -202,7 +203,7 @@ public class ProductoService {
     }
 
     private void validarReferenciaUnica(String referencia, Long idActual) {
-        productoRepository.findByReferenciaIgnoreCase(referencia).ifPresent(producto -> {
+        productoRepository.findByReferencia(referencia).ifPresent(producto -> {
             if (!producto.getId().equals(idActual)) {
                 throw new ReferenciaDuplicadaException(referencia);
             }
@@ -220,6 +221,7 @@ public class ProductoService {
         producto.setPrecioVenta(request.getPrecioVenta());
         producto.setPrecioCoste(request.getPrecioCoste());
         producto.setStock(request.getStock());
+        producto.setFechaAlta(LocalDate.now());
         producto.setActivo(Boolean.TRUE.equals(request.getActivo()));
     }
 
@@ -228,6 +230,7 @@ public class ProductoService {
                 producto.getDescripcion(), producto.getPrecioVenta(),
                 producto.getPrecioCoste(), producto.getStock(), producto.getActivo());
     }
+
 }
 ```
 
@@ -262,23 +265,46 @@ Crea excepciones equivalentes para código o email. La clase debe describir la r
 ## Paso 3 — Controlador MVC de Producto
 
 ```java
+package com.iesdoctorbalmis.spring.controller;
+
+import org.springframework.stereotype.Controller;
+import org.springframework.ui.Model;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import com.iesdoctorbalmis.spring.dto.ProductoDTO;
+import com.iesdoctorbalmis.spring.dto.ProductoRequestDTO;
+import com.iesdoctorbalmis.spring.service.ProductoService;
+import jakarta.validation.Valid;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.ModelAttribute;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+
 @Controller
-@RequestMapping("/productos")
+@RequestMapping("/productos") 
 public class ProductoController {
+    
     private final ProductoService productoService;
+
+    // Inyección por constructor
 
     public ProductoController(ProductoService productoService) {
         this.productoService = productoService;
     }
+    
+    // Listado de productos
 
     @GetMapping
     public String lista(Model model) {
         model.addAttribute("productos", productoService.listarTodos());
         return "productos/lista";
     }
+    
+    // Alta de producto
 
     @GetMapping("/nuevo")
-    public String nuevo(Model model) {
+    public String formularioNuevo(Model model) {
         ProductoRequestDTO form = new ProductoRequestDTO();
         form.setActivo(true);
         model.addAttribute("productoForm", form);
@@ -287,34 +313,40 @@ public class ProductoController {
     }
 
     @PostMapping("/nuevo")
-    public String crear(@Valid @ModelAttribute("productoForm") ProductoRequestDTO form,
-                        BindingResult br, Model model, RedirectAttributes ra) {
+    public String guardarNuevo(
+            @Valid @ModelAttribute("productoForm") ProductoRequestDTO form,
+            BindingResult br,
+            Model model,
+            RedirectAttributes ra) {
+
         if (br.hasErrors()) {
             model.addAttribute("modoEdicion", false);
             return "productos/formulario";
         }
-        try {
-            ProductoDTO producto = productoService.crear(form);
-            ra.addFlashAttribute("mensajeExito",
-                    "Producto '" + producto.getReferencia() + "' creado correctamente.");
-            return "redirect:/productos";
-        } catch (ReferenciaDuplicadaException e) {
-            br.rejectValue("referencia", "referencia.duplicada", e.getMessage());
-            model.addAttribute("modoEdicion", false);
-            return "productos/formulario";
-        }
+        ProductoRequestDTO dto = new ProductoRequestDTO(
+                form.getReferencia(),
+                form.getDescripcion(),
+                form.getPrecioVenta(),
+                form.getPrecioCoste(),
+                form.getStock(),
+                Boolean.TRUE.equals(form.getActivo()));
+        productoService.crear(dto);
+        ra.addFlashAttribute("mensajeExito", "Producto '" + form.getReferencia() + "' creado correctamente.");
+        return "redirect:/productos";
     }
 
+    // Edición de producto
+
     @GetMapping("/{id}/editar")
-    public String editar(@PathVariable Long id, Model model) {
-        ProductoDTO producto = productoService.buscarPorId(id);
+    public String formularioEditar(@PathVariable Long id, Model model) {
+        ProductoDTO p = productoService.buscarPorId(id);
         ProductoRequestDTO form = new ProductoRequestDTO();
-        form.setReferencia(producto.getReferencia());
-        form.setDescripcion(producto.getDescripcion());
-        form.setPrecioVenta(producto.getPrecioVenta());
-        form.setPrecioCoste(producto.getPrecioCoste());
-        form.setStock(producto.getStock());
-        form.setActivo(producto.getActivo());
+        form.setReferencia(p.referencia());
+        form.setDescripcion(p.descripcion());
+        form.setPrecioVenta(p.precioVenta());
+        form.setPrecioCoste(p.precioCoste());
+        form.setStock(p.stock());
+        form.setActivo(p.activo());
         model.addAttribute("productoForm", form);
         model.addAttribute("productoId", id);
         model.addAttribute("modoEdicion", true);
@@ -322,23 +354,31 @@ public class ProductoController {
     }
 
     @PostMapping("/{id}/editar")
-    public String actualizar(@PathVariable Long id,
+    public String guardarEdicion(
+            @PathVariable Long id,
             @Valid @ModelAttribute("productoForm") ProductoRequestDTO form,
-            BindingResult br, Model model, RedirectAttributes ra) {
+            BindingResult br,
+            Model model,
+            RedirectAttributes ra) {
+
         if (br.hasErrors()) {
-            prepararEdicion(model, id);
+            model.addAttribute("productoId", id);
+            model.addAttribute("modoEdicion", true);
             return "productos/formulario";
         }
-        try {
-            productoService.actualizar(id, form);
-            ra.addFlashAttribute("mensajeExito", "Producto actualizado correctamente.");
-            return "redirect:/productos";
-        } catch (ReferenciaDuplicadaException e) {
-            br.rejectValue("referencia", "referencia.duplicada", e.getMessage());
-            prepararEdicion(model, id);
-            return "productos/formulario";
-        }
+        ProductoRequestDTO dto = new ProductoRequestDTO(
+                form.getReferencia(),
+                form.getDescripcion(),
+                form.getPrecioVenta(),
+                form.getPrecioCoste(),
+                form.getStock(),
+                Boolean.TRUE.equals(form.getActivo()));
+        productoService.actualizar(id, dto);
+        ra.addFlashAttribute("mensajeExito", "Producto '" + form.getReferencia() + "' actualizado correctamente.");
+        return "redirect:/productos";
     }
+
+    // Eliminación de producto
 
     @GetMapping("/{id}/eliminar")
     public String confirmarEliminar(@PathVariable Long id, Model model) {
@@ -348,74 +388,128 @@ public class ProductoController {
 
     @PostMapping("/{id}/eliminar")
     public String eliminar(@PathVariable Long id, RedirectAttributes ra) {
-        ProductoDTO producto = productoService.buscarPorId(id);
+        ProductoDTO p = productoService.buscarPorId(id);
         productoService.eliminar(id);
-        ra.addFlashAttribute("mensajeExito",
-                "Producto '" + producto.getReferencia() + "' eliminado.");
+        ra.addFlashAttribute("mensajeExito", "Producto '" + p.referencia() + "' eliminado correctamente.");
         return "redirect:/productos";
     }
 
-    private void prepararEdicion(Model model, Long id) {
-        model.addAttribute("productoId", id);
-        model.addAttribute("modoEdicion", true);
-    }
 }
 ```
 
 `BindingResult` va inmediatamente después del argumento con `@Valid`. Si los datos son incorrectos se devuelve el nombre de la vista, no `redirect`, para conservar tanto los valores como los errores. Repite este controlador para Proveedores y Clientes cambiando los DTO, los servicios y la clave del error.
 
-## Paso 4 — Formulario reutilizable
+## Paso 4 — Formulario reutilizable `productos/formulario.html`
 
 ```html
-<form th:action="${modoEdicion}
-        ? @{/productos/{id}/editar(id=${productoId})}
-        : @{/productos/nuevo}"
-      th:object="${productoForm}" method="post" novalidate>
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      xmlns:sec="http://www.thymeleaf.org/extras/spring-security"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title th:text="${modoEdicion} ? 'Editar producto — ERP Balmis' : 'Nuevo producto — ERP Balmis'">Formulario Producto</title>
+</head>
+<body>
+<th:block th:fragment="main-content">
 
-  <h1 th:text="${modoEdicion} ? 'Editar producto' : 'Nuevo producto'"></h1>
-
-  <div class="mb-3">
-    <label for="referencia" class="form-label">Referencia</label>
-    <input id="referencia" type="text" class="form-control"
-           th:field="*{referencia}"
-           th:classappend="${#fields.hasErrors('referencia')} ? ' is-invalid'" />
-    <div class="invalid-feedback" th:errors="*{referencia}"></div>
-  </div>
-
-  <div class="mb-3">
-    <label for="descripcion" class="form-label">Descripción</label>
-    <input id="descripcion" type="text" class="form-control"
-           th:field="*{descripcion}"
-           th:classappend="${#fields.hasErrors('descripcion')} ? ' is-invalid'" />
-    <div class="invalid-feedback" th:errors="*{descripcion}"></div>
-  </div>
-
-  <div class="row">
-    <div class="col">
-      <input type="number" step="0.01" class="form-control"
-             th:field="*{precioVenta}" />
-      <div class="text-danger" th:errors="*{precioVenta}"></div>
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="h3 fw-bold mb-0" th:text="${modoEdicion} ? 'Editar producto' : 'Nuevo producto'">Formulario</h1>
+            <p class="text-muted mb-0"
+               th:text="${modoEdicion} ? 'Modifica los datos del producto' : 'Rellena el formulario para dar de alta un nuevo producto'"></p>
+        </div>
     </div>
-    <div class="col">
-      <input type="number" step="0.01" class="form-control"
-             th:field="*{precioCoste}" />
-      <div class="text-danger" th:errors="*{precioCoste}"></div>
-    </div>
-    <div class="col">
-      <input type="number" min="0" class="form-control" th:field="*{stock}" />
-      <div class="text-danger" th:errors="*{stock}"></div>
-    </div>
-  </div>
 
-  <div class="form-check mt-3">
-    <input class="form-check-input" type="checkbox" th:field="*{activo}" />
-    <label class="form-check-label" for="activo">Activo</label>
-  </div>
+    <div class="card">
+        <div class="card-body">
 
-  <button class="btn btn-primary" type="submit"
-          th:text="${modoEdicion} ? 'Guardar cambios' : 'Crear producto'"></button>
-  <a class="btn btn-outline-secondary" th:href="@{/productos}">Cancelar</a>
-</form>
+            <form th:action="${modoEdicion} ? @{/productos/{id}/editar(id=${productoId})} : @{/productos/nuevo}"
+                  th:object="${productoForm}" method="post" novalidate>
+
+                <div class="row g-3">
+
+                    <!-- Referencia -->
+                    <div class="col-md-3">
+                        <label for="referencia" class="form-label fw-semibold">
+                            Referencia <span class="text-danger">*</span>
+                        </label>
+                        <input id="referencia" type="text" class="form-control" placeholder="Ej: PROD001"
+                               th:field="*{referencia}"
+                               th:classappend="${#fields.hasErrors('referencia')} ? ' is-invalid'" />
+                        <div class="invalid-feedback" th:errors="*{referencia}">Error en la referencia.</div>
+                    </div>
+
+                    <!-- Descripción -->
+                    <div class="col-md-9">
+                        <label for="descripcion" class="form-label fw-semibold">
+                            Descripción <span class="text-danger">*</span>
+                        </label>
+                        <input id="descripcion" type="text" class="form-control" placeholder="Descripción del producto"
+                               th:field="*{descripcion}"
+                               th:classappend="${#fields.hasErrors('descripcion')} ? ' is-invalid'" />
+                        <div class="invalid-feedback" th:errors="*{descripcion}">Error en la descripción.</div>
+                    </div>
+
+                    <!-- Precio de venta -->
+                    <div class="col-md-3">
+                        <label for="precioVenta" class="form-label fw-semibold">
+                            Precio venta (€) <span class="text-danger">*</span>
+                        </label>
+                        <input id="precioVenta" type="number" step="0.01" min="0.01" placeholder="0.00"
+                               class="form-control"
+                               th:field="*{precioVenta}"
+                               th:classappend="${#fields.hasErrors('precioVenta')} ? ' is-invalid'" />
+                        <div class="invalid-feedback" th:errors="*{precioVenta}">Error en el precio de venta.</div>
+                    </div>
+
+                    <!-- Precio de coste -->
+                    <div class="col-md-3">
+                        <label for="precioCoste" class="form-label fw-semibold">
+                            Precio coste (€) <span class="text-danger">*</span>
+                        </label>
+                        <input id="precioCoste" type="number" step="0.01" min="0" class="form-control" placeholder="0.00"
+                               th:field="*{precioCoste}"
+                               th:classappend="${#fields.hasErrors('precioCoste')} ? ' is-invalid'" />
+                        <div class="invalid-feedback" th:errors="*{precioCoste}">Error en el precio de coste.</div>
+                    </div>
+
+                    <!-- Stock -->
+                    <div class="col-md-3">
+                        <label for="stock" class="form-label fw-semibold">
+                            Stock <span class="text-danger">*</span>
+                        </label>
+                        <input id="stock" type="number" min="0" class="form-control" placeholder="0"
+                               th:field="*{stock}"
+                               th:classappend="${#fields.hasErrors('stock')} ? ' is-invalid'" />
+                        <div class="invalid-feedback" th:errors="*{stock}">Error en el stock.</div>
+                    </div>
+
+                    <!-- Activo -->
+                    <div class="col-md-3 d-flex align-items-end">
+                        <div class="form-check mb-2">
+                            <input id="activo" type="checkbox" class="form-check-input"
+                                   th:field="*{activo}" />
+                            <label for="activo" class="form-check-label fw-semibold">Activo</label>
+                        </div>
+                    </div>
+
+                </div><!-- /row -->
+
+                <hr class="my-4" />
+
+                <div class="d-flex gap-2">
+                    <button type="submit" class="btn btn-primary"
+                            th:text="${modoEdicion} ? 'Guardar cambios' : 'Crear producto'">Guardar</button>
+                    <a th:href="@{/productos}" class="btn btn-outline-secondary">← Volver</a>
+                </div>
+
+            </form>
+        </div>
+    </div>
+
+</th:block>
+</body>
+</html>
 ```
 
 Para un selector enum de cliente se usa:
@@ -428,7 +522,7 @@ Para un selector enum de cliente se usa:
 </select>
 ```
 
-## Paso 5 — Listado y mensajes flash
+## Paso 5 — Listado y mensajes flash `productos/listado.html`
 
 ```html
 <div th:if="${mensajeExito}" class="alert alert-success">
@@ -437,24 +531,49 @@ Para un selector enum de cliente se usa:
 
 <a th:href="@{/productos/nuevo}" class="btn btn-primary">+ Nuevo producto</a>
 
-<table class="table">
-  <tbody>
-    <tr th:each="producto : ${productos}">
-      <td th:text="${producto.referencia}"></td>
-      <td th:text="${producto.descripcion}"></td>
-      <td th:text="${producto.stock}"></td>
-      <td>
-        <a th:href="@{/productos/{id}/editar(id=${producto.id})}">Editar</a>
-        <a th:href="@{/productos/{id}/eliminar(id=${producto.id})}">Eliminar</a>
-      </td>
-    </tr>
-  </tbody>
+<table class="table table-hover balmis-table mb-0">
+    <thead>
+        <tr>
+            <th>Referencia</th>
+            <th>Descripción</th>
+            <th class="text-end">Precio venta</th>
+            <th class="text-end">Precio coste</th>
+            <th class="text-end">Stock</th>
+            <!-- <th>Fecha alta</th> -->
+            <th class="text-end">Activo</th>
+            <th class="text-end">Acciones</th>
+        </tr>
+    </thead>
+    <tbody>
+        <!-- Aquí van las filas de cada producto -->
+        <tr th:each="producto : ${productos}">
+            <td th:text="${producto.referencia}"></td>
+            <td th:text="${producto.descripcion}"></td>
+            <td class="text-end" th:text="${#numbers.formatDecimal(producto.precioVenta, 1, 2)} + ' €'"></td>
+            <td class="text-end" th:text="${#numbers.formatDecimal(producto.precioCoste, 1, 2)} + ' €'"></td>
+            <td class="text-end" th:text="${producto.stock}"></td>
+            <!-- <td th:text="${#temporals.format(producto.fechaAlta, 'dd/MM/yyyy')}"></td> -->
+            <td class="text-end">
+                <span class="badge"
+                    th:classappend="${producto.activo} ? 'bg-success' : 'bg-secondary'"
+                    th:text="${producto.activo} ? 'Sí' : 'No'"></span>
+            </td>
+            <td class="text-end">
+                <a th:href="@{/productos/{id}/editar(id=${producto.id})}" 
+                    class="btn btn-sm btn-outline-primary">
+                    <i class="bi bi-pencil"></i> Editar</a>
+                <a th:href="@{/productos/{id}/eliminar(id=${producto.id})}" 
+                    class="btn btn-sm btn-outline-danger">
+                    <i class="bi bi-trash"></i> Eliminar</a>
+            </td>
+        </tr>
+    </tbody>
 </table>
 ```
 
 El primer enlace de eliminación solo abre la confirmación. Nunca ejecute una modificación directamente desde un `GET`.
 
-## Paso 6 — Confirmación de baja
+## Paso 6 — Confirmación de baja `productos/eliminar.html`
 
 ```html
 <div class="alert alert-warning">
