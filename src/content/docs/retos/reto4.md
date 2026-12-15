@@ -522,14 +522,27 @@ Para un selector enum de cliente se usa:
 </select>
 ```
 
-## Paso 5 — Listado y mensajes flash `productos/listado.html`
+## Paso 5 — Listado y mensajes flash 
+
+### `fragments/layout.html`
 
 ```html
-<div th:if="${mensajeExito}" class="alert alert-success">
-  <span th:text="${mensajeExito}"></span>
-</div>
+<main class="container-fluid px-4 py-4">
+    <div th:if="${mensajeExito}" class="alert alert-success alert-dismissible fade show" role="alert">
+        <span th:text="${mensajeExito}"></span>
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Cerrar"></button>
+    </div>
+    <th:block th:replace="${content}" />
+</main>
+```
 
-<a th:href="@{/productos/nuevo}" class="btn btn-primary">+ Nuevo producto</a>
+### `productos/listado.html`
+
+```html
+<div class="d-flex gap-2">
+    <input class="form-control form-control-sm" type="search" placeholder="Buscar producto…" />
+    <a th:href="@{/productos/nuevo}" class="btn btn-sm btn-primary"><i class="bi bi-plus-lg"></i>  Nuevo</a>
+</div>
 
 <table class="table table-hover balmis-table mb-0">
     <thead>
@@ -576,15 +589,58 @@ El primer enlace de eliminación solo abre la confirmación. Nunca ejecute una m
 ## Paso 6 — Confirmación de baja `productos/eliminar.html`
 
 ```html
-<div class="alert alert-warning">
-  ¿Seguro que deseas eliminar el producto
-  <strong th:text="${producto.referencia}"></strong>?
-</div>
+<!DOCTYPE html>
+<html lang="es" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{fragments/layout :: layout(~{::title}, ~{::main-content})}">
+<head>
+    <title>Eliminar producto — ERP Balmis</title>
+</head>
+<body>
+<th:block th:fragment="main-content">
 
-<form th:action="@{/productos/{id}/eliminar(id=${producto.id})}" method="post">
-  <button type="submit" class="btn btn-danger">Sí, eliminar</button>
-  <a th:href="@{/productos}" class="btn btn-outline-secondary">Cancelar</a>
-</form>
+    <div class="d-flex justify-content-between align-items-center mb-4">
+        <div>
+            <h1 class="h3 fw-bold mb-0">Eliminar producto</h1>
+            <p class="text-muted mb-0">Esta acción no se puede deshacer</p>
+        </div>
+    </div>
+
+    <div class="card border-danger">
+        <div class="card-body">
+
+            <div class="alert alert-warning" role="alert">
+                ¿Estás seguro de que quieres eliminar el producto
+                <strong th:text="${producto.referencia}"></strong>?
+            </div>
+
+            <dl class="row">
+                <dt class="col-sm-3">Referencia</dt>
+                <dd class="col-sm-9" th:text="${producto.referencia}"></dd>
+
+                <dt class="col-sm-3">Descripción</dt>
+                <dd class="col-sm-9" th:text="${producto.descripcion}"></dd>
+
+                <dt class="col-sm-3">Precio venta</dt>
+                <dd class="col-sm-9" th:text="${#numbers.formatDecimal(producto.precioVenta, 1, 2)} + ' €'"></dd>
+
+                <dt class="col-sm-3">Stock actual</dt>
+                <dd class="col-sm-9" th:text="${producto.stock}"></dd>
+            </dl>
+
+            <hr />
+
+            <form th:action="@{/productos/{id}/eliminar(id=${producto.id})}" method="post"
+                  class="d-flex gap-2">
+                <button type="submit" class="btn btn-danger">Sí, eliminar</button>
+                <a th:href="@{/productos}" class="btn btn-outline-secondary">← Volver</a>
+            </form>
+
+        </div>
+    </div>
+
+</th:block>
+</body>
+</html>
 ```
 
 Si una integridad referencial impide la baja, el servicio debe traducir el fallo a un mensaje comprensible. No se debe ocultar una excepción de base de datos con una pila técnica en la página.
