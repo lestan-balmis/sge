@@ -205,7 +205,7 @@ public class ProductoService {
     private void validarReferenciaUnica(String referencia, Long idActual) {
         productoRepository.findByReferencia(referencia).ifPresent(producto -> {
             if (!producto.getId().equals(idActual)) {
-                throw new ReferenciaDuplicadaException(referencia);
+                throw new ReferenciaDuplicadaException("producto", referencia);
             }
         });
     }
@@ -244,8 +244,8 @@ Creamos la carpeta o package `exception` desde `com.iesdoctorbalmis.spring`.
 package com.iesdoctorbalmis.spring.exception;
 
 public class ReferenciaDuplicadaException extends RuntimeException {
-    public ReferenciaDuplicadaException(String referencia) {
-        super("Ya existe un producto con la referencia: " + referencia);
+    public ReferenciaDuplicadaException(String entidad, String referencia) {
+        super("Ya existe un " + entidad + " con la referencia: " + referencia);
     }
 }
 ```
