@@ -330,7 +330,13 @@ public class ProductoController {
                 form.getPrecioCoste(),
                 form.getStock(),
                 Boolean.TRUE.equals(form.getActivo()));
-        productoService.crear(dto);
+        try {
+            productoService.crear(dto);
+        } catch (ReferenciaDuplicadaException ex) {
+            br.rejectValue("referencia", "referencia.duplicada", ex.getMessage());
+            model.addAttribute("modoEdicion", false);
+            return "productos/formulario";
+        }
         ra.addFlashAttribute("mensajeExito", "Producto '" + form.getReferencia() + "' creado correctamente.");
         return "redirect:/productos";
     }
@@ -373,7 +379,14 @@ public class ProductoController {
                 form.getPrecioCoste(),
                 form.getStock(),
                 Boolean.TRUE.equals(form.getActivo()));
-        productoService.actualizar(id, dto);
+        try {
+            productoService.actualizar(id, dto);
+        } catch (ReferenciaDuplicadaException ex) {
+            br.rejectValue("referencia", "referencia.duplicada", ex.getMessage());
+            model.addAttribute("productoId", id);
+            model.addAttribute("modoEdicion", true);
+            return "productos/formulario";
+        }
         ra.addFlashAttribute("mensajeExito", "Producto '" + form.getReferencia() + "' actualizado correctamente.");
         return "redirect:/productos";
     }
