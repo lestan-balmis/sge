@@ -101,7 +101,7 @@ public class ProductoRequestDTO {
     @NotNull @Min(0)
     private Integer stock;
 
-    private Boolean activo = true;
+    private Boolean activo;
 }
 ```
 
@@ -119,7 +119,11 @@ public record ProductoDTO(
 ) {}
 ```
 
-Para Proveedores se repite el patrón con `codigo`, `nombre`, `email`, `telefono`, `direccion` y `activo`. Para Clientes se añaden, si ya existen en el modelo, `codigoCliente` y `tipoCliente`.
+Para Proveedores y Clientes se añaden los siguientes campos:
+- *ProveedorRequestDTO*: `codigoProveedor`, `nombre`, `email`, `telefono`, `direccion` y `personaContacto`.
+- *ProveedorDTO*: `id`, `codigoProveedor`, `nombre`, `email`, `telefono`, `direccion`, `personaContacto`, `fechaAlta`, `fechaModificacion` y `activo`.
+- *ClienteRequestDTO*: `codigoCliente`, `nombre`, `email`, `telefono`, y `tipoCliente`.
+- *ClienteDTO*: `id`, `codigoCliente`, `nombre`, `email`, `telefono`, `tipoCliente`, `fechaAlta` y `fechaModificacion`.
 
 ### Validaciones mínimas
 
